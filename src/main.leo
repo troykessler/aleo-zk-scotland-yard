@@ -41,6 +41,14 @@ struct Game {
     detectives: [Player; 4],
 }
 
+struct Move {
+    leaf_index: u16,
+    merkle_proof: [field; MAP_MERKLE_ROOT_DEPTH],
+    to_position: u8,
+    transport_mask: u8,
+    ticket: u8,
+}
+
 fn is_in_starting_positions(position: u8) -> bool {
     for i in 0u8..18u8 {
         if STARTING_POSITIONS[i] == position {
@@ -52,24 +60,21 @@ fn is_in_starting_positions(position: u8) -> bool {
 }
 
 fn get_merkle_root(
-    leaf_index: u16,
-    merkle_proof: [field; MAP_MERKLE_ROOT_DEPTH],
     from_position: u8,
-    to_position: u8,
-    transport_mask: u8,
+    move: Move,
 ) -> field {
-    let low = from_position < to_position ? from_position : to_position;
-    let high = from_position < to_position ? to_position : from_position;
+    let low = from_position < move.to_position ? from_position : move.to_position;
+    let high = from_position < move.to_position ? move.to_position : from_position;
 
-    let current_hash = Poseidon4::hash_to_field([low, high, transport_mask]);
+    let current_hash = Poseidon4::hash_to_field([low, high, move.transport_mask]);
 
-    let index = leaf_index;
+    let index = move.leaf_index;
 
     for i in 0u8..MAP_MERKLE_ROOT_DEPTH {
         let is_left = (index % 2u16) == 0u16;
 
-        let left = is_left ? current_hash : merkle_proof[i];
-        let right = is_left ? merkle_proof[i] : current_hash;
+        let left = is_left ? current_hash : move.merkle_proof[i];
+        let right = is_left ? move.merkle_proof[i] : current_hash;
 
         current_hash = Poseidon4::hash_to_field([left, right]);
         index = index / 2u16;
@@ -128,6 +133,8 @@ program scotlandyard.aleo {
             position_trace: [0u8; MAX_MOVES + 1],
         };
 
+        // todo set detective positions at random
+
         return (
             misterx_trace,
             final {
@@ -178,20 +185,18 @@ program scotlandyard.aleo {
         public game_id: u64,
         public unverified_game: Game,
         misterx_trace: MisterXTrace,
-        leaf_index: u16,
-        merkle_proof: [field; MAP_MERKLE_ROOT_DEPTH],
-        to_position: u8,
-        transport_mask: u8,
-        public ticket: u8,
+        move: Move,
     ) -> (MisterXTrace, Final) {
         let misterx: address = std::ctx::caller();
 
         assert_eq(game_id, misterx_trace.game_id);
+        assert_eq(misterx, unverified_game.misterx.addr);
 
+        // get misterx current private position
         let from_position = 0u8;
         let position_idx = 0u8;
 
-        for i in 0u8..MAX_MOVES {
+        for i in 0u8..MAX_MOVES + 1u8 {
             if misterx_trace.position_trace[i] > 0u8 {
                 from_position = misterx_trace.position_trace[i];
                 position_idx = i;
@@ -205,32 +210,32 @@ program scotlandyard.aleo {
         for d in 0u8..GAME_DETECTIVES {
             let detective_position = 0u8;
 
-            for i in 0u8..MAX_MOVES {
+            for i in 0u8..MAX_MOVES + 1u8 {
                 if i == position_idx {
                     detective_position = unverified_game.detectives[d].position_trace[i];
 
+                    // misterx looses if he is either on a detective position right now
+                    // or moving to one
                     misterx_lost = misterx_lost || detective_position == from_position;
-                    misterx_lost = misterx_lost || detective_position == to_position;
+                    misterx_lost = misterx_lost || detective_position == move.to_position;
                 }
             }
         }
 
-        assert(ticket == 1u8 || ticket == 2u8 || ticket == 4u8 || ticket == 8u8);
-        assert((transport_mask & ticket) != 0u8);
+        assert(move.ticket == 1u8 || move.ticket == 2u8 || move.ticket == 4u8 || move.ticket == 8u8);
+        assert((move.transport_mask & move.ticket) != 0u8);
 
         let merkle_root = get_merkle_root(
-            leaf_index,
-            merkle_proof,
             from_position,
-            to_position,
-            transport_mask,
+            move,
         );
 
+        // log misterx new position privately
         let updated_position_trace = misterx_trace.position_trace;
 
         for i in 0u8..MAX_MOVES + 1u8 {
             if i == position_idx + 1u8 {
-                updated_position_trace[i] = to_position;
+                updated_position_trace[i] = move.to_position;
             }
         }
 
@@ -241,7 +246,13 @@ program scotlandyard.aleo {
             position_trace: updated_position_trace,
         };
 
+        // reveal full position trace if misterx looses
+        // todo: what if all detective loose before when they are out of tickets?
+        // misterx has to probably submit one more time?
         let misterx_position_trace = misterx_lost ? updated_position_trace : unverified_game.misterx.position_trace;
+
+        // just reveal the used ticket
+        let ticket = move.ticket;
 
         return (
             updated_misterx_trace,
@@ -265,8 +276,80 @@ program scotlandyard.aleo {
                 game.misterx.tickets_concealed = game.misterx.tickets_concealed - (ticket == 8u8 ? 1u8 : 0u8);
                 // how to handle double use tickets?
 
+                game.misterx.lost = misterx_lost;
+
                 games.set(game_id, game);
             }
         );
+    }
+
+    fn move_detectives(
+        public game_id: u64,
+        public unverified_game: Game,
+        public moves: [Move; GAME_DETECTIVES],
+    ) -> Final {
+        let detective: address = std::ctx::caller();
+
+        let merkle_roots: [field; GAME_DETECTIVES] = [0field; GAME_DETECTIVES];
+        let position_idxs: [u8; GAME_DETECTIVES] = [0u8; GAME_DETECTIVES];
+        let updated_position_traces: [[u8; MAX_MOVES + 1u8]; GAME_DETECTIVES] = [[0u8; MAX_MOVES + 1u8]; GAME_DETECTIVES];
+
+
+        for d in 0u8..GAME_DETECTIVES {
+            assert_eq(detective, unverified_game.detectives[d].addr);
+
+            let from_position = 0u8;
+
+            for i in 0u8..MAX_MOVES {
+                if unverified_game.detectives[d].position_trace[i] > 0u8 {
+                    from_position = unverified_game.detectives[d].position_trace[i];
+                    position_idxs[d] = i;
+                }
+            }
+
+            let ticket = moves[d].ticket;
+
+            assert(ticket == 1u8 || ticket == 2u8 || ticket == 4u8 || ticket == 8u8);
+            assert((moves[d].transport_mask & ticket) != 0u8);
+
+            merkle_roots[d] = get_merkle_root(
+                from_position,
+                moves[d],
+            );
+
+            let updated_trace = unverified_game.detectives[d].position_trace;
+
+            for i in 0u8..MAX_MOVES + 1u8 {
+                if i == position_idxs[d] + 1u8 {
+                    updated_trace[i] = moves[d].to_position;
+                }
+            }
+
+            updated_position_traces[d] = updated_trace;
+        }
+
+        return final {
+            assert(games.contains(game_id));
+
+            let game = games.get(game_id);
+            assert_eq(game, unverified_game);
+
+            for d in 0u8..GAME_DETECTIVES {
+                assert_eq(maps.get_or_use(game.map_id, 0field), merkle_roots[d]);
+
+                game.detectives[d].position_trace = updated_position_traces[d];
+
+                for i in 0u8..MAX_MOVES {
+                    game.detectives[d].ticket_trace[i] = i == position_idxs[d] ? moves[d].ticket : game.detectives[d].ticket_trace[i];
+                }
+
+                game.detectives[d].tickets_taxi = game.detectives[d].tickets_taxi - (moves[d].ticket == 1u8 ? 1u8 : 0u8);
+                game.detectives[d].tickets_bus = game.detectives[d].tickets_bus - (moves[d].ticket == 2u8 ? 1u8 : 0u8);
+                game.detectives[d].tickets_underground = game.detectives[d].tickets_underground - (moves[d].ticket == 4u8 ? 1u8 : 0u8);
+                game.detectives[d].tickets_concealed = game.detectives[d].tickets_concealed - (moves[d].ticket == 8u8 ? 1u8 : 0u8);
+            }
+
+            games.set(game_id, game);
+        };
     }
 }
