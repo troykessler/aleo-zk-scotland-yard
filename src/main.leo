@@ -13,6 +13,9 @@ const MISTERX_TICKETS_CONCEALED: u8 = 4;
 const MISTERX_TICKETS_DOUBLE_MOVE: u8 = 2;
 
 const GAME_DETECTIVES: u8 = 4;
+const GAME_ONGOING: u8 = 0;
+const GAME_MISTERX_WON: u8 = 1;
+const GAME_DETECTIVES_WON: u8 = 2;
 
 const DETECTIVE_TICKETS_TAXI: u8 = 10;
 const DETECTIVE_TICKETS_BUS: u8 = 8;
@@ -43,6 +46,7 @@ struct Player {
 
 struct Game {
     map_id: u64,
+    status: u8,
 
     misterx: Player,
     detectives: [Player; GAME_DETECTIVES],
@@ -116,24 +120,25 @@ fn current_position(trace: [u8; MAX_MOVES + 1]) -> (u8, u8) {
     return (position, index);
 }
 
-fn append_position(trace: [u8; MAX_MOVES + 1], index: u8, position: u8) -> [u8; MAX_MOVES + 1] {
-    assert(index < MAX_MOVES);
-    assert_neq(position, 0u8);
+fn append_position(trace: [u8; MAX_MOVES + 1], index: u8, position: u8, active: bool) -> [u8; MAX_MOVES + 1] {
+    assert(!active || index < MAX_MOVES);
+    assert(!active || position != 0u8);
 
     let updated = trace;
 
     for i in 0u8..MAX_MOVES + 1u8 {
-        updated[i] = i == index + 1u8 ? position : trace[i];
+        updated[i] = active && i == index + 1u8 ? position : trace[i];
     }
 
     return updated;
 }
 
-fn validate_ticket(move: Move) {
-    assert(move.ticket == TICKET_TAXI || move.ticket == TICKET_BUS
+// proof-context helper calls may be evaluated even in an inactive branch
+fn validate_ticket(move: Move, active: bool) {
+    assert(!active || move.ticket == TICKET_TAXI || move.ticket == TICKET_BUS
         || move.ticket == TICKET_UNDERGROUND || move.ticket == TICKET_CONCEALED);
 
-    assert((move.transport_mask & move.ticket) != 0u8);
+    assert(!active || (move.transport_mask & move.ticket) != 0u8);
 }
 
 // an inactive player keeps their trace and spends no ticket. keep assignments
@@ -158,6 +163,7 @@ fn apply_move(player: Player, trace: [u8; MAX_MOVES + 1], index: u8, ticket: u8,
 fn get_merkle_root(
     from_position: u8,
     move: Move,
+    active: bool,
 ) -> field {
     let low = from_position < move.to_position ? from_position : move.to_position;
     let high = from_position < move.to_position ? move.to_position : from_position;
@@ -177,7 +183,7 @@ fn get_merkle_root(
     }
 
     // assert that provided leaf_index was indeed below 512
-    assert_eq(index, 0u16);
+    assert(!active || index == 0u16);
     
     return current_hash;
 }
@@ -256,6 +262,7 @@ program scotlandyard.aleo {
 
                 games.set(game_id, Game {
                     map_id,
+                    status: GAME_ONGOING,
 
                     misterx: new_player(misterx, true),
                     detectives,
@@ -277,37 +284,33 @@ program scotlandyard.aleo {
         assert_eq(game_id, misterx_trace.game_id);
         assert_eq(misterx, unverified_game.misterx.addr);
         assert_eq(misterx, misterx_trace.owner);
-        assert(!unverified_game.misterx.lost);
+        assert_eq(unverified_game.status, GAME_ONGOING);
 
         // get misterx current private position
         let (from_position, position_idx) = current_position(misterx_trace.position_trace);
 
-        let misterx_lost = false;
+        let caught = false;
+        let destination_occupied = false;
+        let detectives_active = false;
 
         for d in 0u8..GAME_DETECTIVES {
-            let detective_position = 0u8;
+            let (detective_position, _) = current_position(unverified_game.detectives[d].position_trace);
 
-            for i in 0u8..MAX_MOVES + 1u8 {
-                if i == position_idx {
-                    detective_position = unverified_game.detectives[d].position_trace[i];
-
-                    // misterx loses if he is either on a detective position right now
-                    // or moving to one
-                    misterx_lost = misterx_lost || detective_position == from_position;
-                    misterx_lost = misterx_lost || detective_position == move.to_position;
-                }
-            }
+            caught = caught || detective_position == from_position;
+            destination_occupied = destination_occupied || detective_position == move.to_position;
+            detectives_active = detectives_active || !unverified_game.detectives[d].lost;
         }
 
-        validate_ticket(move);
+        // resolve current capture before victory; an unused destination cannot cause a loss
+        let misterx_lost = caught || (detectives_active && destination_occupied);
+        let status = misterx_lost ? GAME_DETECTIVES_WON
+            : (detectives_active ? GAME_ONGOING : GAME_MISTERX_WON);
+        let active = status == GAME_ONGOING;
 
-        let merkle_root = get_merkle_root(
-            from_position,
-            move,
-        );
+        validate_ticket(move, active);
 
-        // log misterx new position privately
-        let updated_position_trace = append_position(misterx_trace.position_trace, position_idx, move.to_position);
+        let merkle_root = get_merkle_root(from_position, move, active);
+        let updated_position_trace = append_position(misterx_trace.position_trace, position_idx, move.to_position, active);
 
         let updated_misterx_trace = MisterXTrace {
             owner: misterx_trace.owner,
@@ -316,10 +319,8 @@ program scotlandyard.aleo {
             position_trace: updated_position_trace,
         };
 
-        // reveal full position trace if misterx loses
-        // todo: what if all detectives lose before when they are out of tickets?
-        // misterx has to probably submit one more time?
-        let misterx_position_trace = misterx_lost ? updated_position_trace : unverified_game.misterx.position_trace;
+        // reveal the full position trace when the game ends
+        let misterx_position_trace = active ? unverified_game.misterx.position_trace : updated_position_trace;
 
         // just reveal the used ticket
         let ticket = move.ticket;
@@ -332,12 +333,17 @@ program scotlandyard.aleo {
                 let game = games.get(game_id);
                 assert_eq(game, unverified_game);
 
-                assert_eq(maps.get(game.map_id), merkle_root);
+                if active {
+                    assert_eq(maps.get(game.map_id), merkle_root);
+                }
 
-                game.misterx = apply_move(game.misterx, misterx_position_trace, position_idx, ticket, true);
+                game.misterx = apply_move(game.misterx, misterx_position_trace, position_idx, ticket, active);
                 // how to handle double use tickets?
 
+                // terminal calls reveal the existing trace without applying another move
+                game.misterx.position_trace = misterx_position_trace;
                 game.misterx.lost = misterx_lost;
+                game.status = status;
 
                 games.set(game_id, game);
             }
@@ -350,6 +356,7 @@ program scotlandyard.aleo {
         public moves: [Move; GAME_DETECTIVES],
     ) -> Final {
         let detective: address = std::ctx::caller();
+        assert_eq(unverified_game.status, GAME_ONGOING);
 
         let merkle_roots: [field; GAME_DETECTIVES] = [0field; GAME_DETECTIVES];
         let position_idxs: [u8; GAME_DETECTIVES] = [0u8; GAME_DETECTIVES];
@@ -359,21 +366,24 @@ program scotlandyard.aleo {
         for d in 0u8..GAME_DETECTIVES {
             assert_eq(detective, unverified_game.detectives[d].addr);
 
-            if unverified_game.detectives[d].lost || moves[d].to_position == 0u8 {
+            let active = !unverified_game.detectives[d].lost && moves[d].to_position != 0u8;
+
+            if !active {
                 lost[d] = true;
             } else {
                 let (from_position, position_idx) = current_position(unverified_game.detectives[d].position_trace);
                 position_idxs[d] = position_idx;
 
-                validate_ticket(moves[d]);
+                validate_ticket(moves[d], active);
 
                 merkle_roots[d] = get_merkle_root(
                     from_position,
                     moves[d],
+                    active,
                 );
 
                 updated_position_traces[d] = append_position(
-                    unverified_game.detectives[d].position_trace, position_idx, moves[d].to_position,
+                    unverified_game.detectives[d].position_trace, position_idx, moves[d].to_position, active,
                 );
             }
         }
