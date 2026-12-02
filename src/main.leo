@@ -20,7 +20,8 @@ const DETECTIVE_TICKETS_UNDERGROUND: u8 = 4;
 
 const MAX_MOVES: u8 = 24;
 
-const STARTING_POSITIONS: [u8; 18] = [13, 26, 29, 34, 50, 53, 91, 94, 103, 112, 117, 132, 138, 141, 155, 174, 197, 198];
+const STARTING_POSITION_COUNT: u8 = 18;
+const STARTING_POSITIONS: [u8; STARTING_POSITION_COUNT] = [13, 26, 29, 34, 50, 53, 91, 94, 103, 112, 117, 132, 138, 141, 155, 174, 197, 198];
 
 struct Player {
     addr: address,
@@ -56,13 +57,36 @@ struct Move {
 }
 
 fn is_in_starting_positions(position: u8) -> bool {
-    for i in 0u8..18u8 {
+    for i in 0u8..STARTING_POSITION_COUNT {
         if STARTING_POSITIONS[i] == position {
             return true;
         }
     }
 
     return false;
+}
+
+// draw from the remaining positions, then remove each draw by replacing 
+// it with the last remaining position
+fn get_detective_start_positions(game_id: u64) -> [u8; GAME_DETECTIVES] {
+    let available = STARTING_POSITIONS;
+    let positions = [0u8; GAME_DETECTIVES];
+
+    for d in 0u8..GAME_DETECTIVES {
+        let remaining = STARTING_POSITION_COUNT - d;
+
+        let random = Poseidon4::hash_to_u64([game_id, d as u64]);
+        let index = (random % (remaining as u64)) as u8;
+
+        let last = available[STARTING_POSITION_COUNT - d - 1u8];
+
+        for i in 0u8..STARTING_POSITION_COUNT {
+            positions[d] = i == index ? available[i] : positions[d];
+            available[i] = i == index ? last : available[i];
+        }
+    }
+
+    return positions;
 }
 
 fn new_player(addr: address, is_misterx: bool) -> Player {
@@ -79,7 +103,7 @@ fn new_player(addr: address, is_misterx: bool) -> Player {
     };
 }
 
-// Position zero marks an unused trace slot.
+// position zero marks an unused trace slot
 fn current_position(trace: [u8; MAX_MOVES + 1]) -> (u8, u8) {
     let position = 0u8;
     let index = 0u8;
@@ -112,8 +136,8 @@ fn validate_ticket(move: Move) {
     assert((move.transport_mask & move.ticket) != 0u8);
 }
 
-// An inactive player keeps their trace and spends no ticket. Keep assignments
-// outside conditional scopes so this helper also works in final blocks.
+// an inactive player keeps their trace and spends no ticket. keep assignments
+// outside conditional scopes so this helper also works in final blocks
 fn apply_move(player: Player, trace: [u8; MAX_MOVES + 1], index: u8, ticket: u8, active: bool) -> Player {
     let updated = player;
 
@@ -191,11 +215,21 @@ program scotlandyard.aleo {
         };
     }
 
+    // preview the public detective positions before choosing mrxs private start
+    fn detective_start_positions(public game_id: u64) -> public [u8; GAME_DETECTIVES] {
+        return get_detective_start_positions(game_id);
+    }
+
     fn create_game(unverified_game_id: u64, misterx_start_position: u8, public map_id: u64, public detective: address) -> (MisterXTrace, Final) {
         let misterx: address = std::ctx::caller();
 
         assert_neq(misterx, detective);
         assert(is_in_starting_positions(misterx_start_position));
+
+        let detective_positions = get_detective_start_positions(unverified_game_id);
+        for d in 0u8..GAME_DETECTIVES {
+            assert_neq(misterx_start_position, detective_positions[d]);
+        }
 
         let misterx_position_trace = [0u8; MAX_MOVES + 1];
         misterx_position_trace[0u8] = misterx_start_position;
@@ -207,8 +241,6 @@ program scotlandyard.aleo {
             position_trace: misterx_position_trace,
         };
 
-        // todo set detective positions at random
-
         return (
             misterx_trace,
             final {
@@ -217,11 +249,16 @@ program scotlandyard.aleo {
 
                 assert(maps.contains(map_id));
 
+                let detectives = [new_player(detective, false); GAME_DETECTIVES];
+                for d in 0u8..GAME_DETECTIVES {
+                    detectives[d].position_trace[0u8] = detective_positions[d];
+                }
+
                 games.set(game_id, Game {
                     map_id,
 
                     misterx: new_player(misterx, true),
-                    detectives: [new_player(detective, false); GAME_DETECTIVES],
+                    detectives,
                 });
 
                 game_counter = game_id + 1;
