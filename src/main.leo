@@ -476,6 +476,11 @@ program scotlandyard.aleo {
                     assert_eq(map_root, merkle_roots[d]);
                 }
 
+                // misterx gets the ticket this detective just used
+                game.misterx.tickets_taxi += active && moves[d].ticket == TICKET_TAXI ? 1u8 : 0u8;
+                game.misterx.tickets_bus += active && moves[d].ticket == TICKET_BUS ? 1u8 : 0u8;
+                game.misterx.tickets_underground += active && moves[d].ticket == TICKET_UNDERGROUND ? 1u8 : 0u8;
+
                 game.detectives[d] = apply_move(game.detectives[d], updated_position_traces[d], position_idxs[d], moves[d].ticket, active);
                 game.detectives[d].lost = lost[d];
             }
