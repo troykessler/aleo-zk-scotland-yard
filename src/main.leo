@@ -293,39 +293,43 @@ program scotlandyard.aleo {
         let merkle_roots: [field; GAME_DETECTIVES] = [0field; GAME_DETECTIVES];
         let position_idxs: [u8; GAME_DETECTIVES] = [0u8; GAME_DETECTIVES];
         let updated_position_traces: [[u8; MAX_MOVES + 1u8]; GAME_DETECTIVES] = [[0u8; MAX_MOVES + 1u8]; GAME_DETECTIVES];
-
+        let lost: [bool; GAME_DETECTIVES] = [false; GAME_DETECTIVES];
 
         for d in 0u8..GAME_DETECTIVES {
             assert_eq(detective, unverified_game.detectives[d].addr);
 
-            let from_position = 0u8;
+            if moves[d].to_position == 0u8 {
+                lost[d] = true;
+            } else {
+                let from_position = 0u8;
 
-            for i in 0u8..MAX_MOVES {
-                if unverified_game.detectives[d].position_trace[i] > 0u8 {
-                    from_position = unverified_game.detectives[d].position_trace[i];
-                    position_idxs[d] = i;
+                for i in 0u8..MAX_MOVES {
+                    if unverified_game.detectives[d].position_trace[i] > 0u8 {
+                        from_position = unverified_game.detectives[d].position_trace[i];
+                        position_idxs[d] = i;
+                    }
                 }
-            }
 
-            let ticket = moves[d].ticket;
+                let ticket = moves[d].ticket;
 
-            assert(ticket == 1u8 || ticket == 2u8 || ticket == 4u8 || ticket == 8u8);
-            assert((moves[d].transport_mask & ticket) != 0u8);
+                assert(ticket == 1u8 || ticket == 2u8 || ticket == 4u8 || ticket == 8u8);
+                assert((moves[d].transport_mask & ticket) != 0u8);
 
-            merkle_roots[d] = get_merkle_root(
-                from_position,
-                moves[d],
-            );
+                merkle_roots[d] = get_merkle_root(
+                    from_position,
+                    moves[d],
+                );
 
-            let updated_trace = unverified_game.detectives[d].position_trace;
+                let updated_trace = unverified_game.detectives[d].position_trace;
 
-            for i in 0u8..MAX_MOVES + 1u8 {
-                if i == position_idxs[d] + 1u8 {
-                    updated_trace[i] = moves[d].to_position;
+                for i in 0u8..MAX_MOVES + 1u8 {
+                    if i == position_idxs[d] + 1u8 {
+                        updated_trace[i] = moves[d].to_position;
+                    }
                 }
-            }
 
-            updated_position_traces[d] = updated_trace;
+                updated_position_traces[d] = updated_trace;
+            }
         }
 
         return final {
@@ -335,18 +339,20 @@ program scotlandyard.aleo {
             assert_eq(game, unverified_game);
 
             for d in 0u8..GAME_DETECTIVES {
-                assert_eq(maps.get_or_use(game.map_id, 0field), merkle_roots[d]);
+                if lost[d] == false {
+                    assert_eq(maps.get_or_use(game.map_id, 0field), merkle_roots[d]);
 
-                game.detectives[d].position_trace = updated_position_traces[d];
+                    game.detectives[d].position_trace = updated_position_traces[d];
 
-                for i in 0u8..MAX_MOVES {
-                    game.detectives[d].ticket_trace[i] = i == position_idxs[d] ? moves[d].ticket : game.detectives[d].ticket_trace[i];
+                    for i in 0u8..MAX_MOVES {
+                        game.detectives[d].ticket_trace[i] = i == position_idxs[d] ? moves[d].ticket : game.detectives[d].ticket_trace[i];
+                    }
+
+                    game.detectives[d].tickets_taxi = game.detectives[d].tickets_taxi - (moves[d].ticket == 1u8 ? 1u8 : 0u8);
+                    game.detectives[d].tickets_bus = game.detectives[d].tickets_bus - (moves[d].ticket == 2u8 ? 1u8 : 0u8);
+                    game.detectives[d].tickets_underground = game.detectives[d].tickets_underground - (moves[d].ticket == 4u8 ? 1u8 : 0u8);
+                    game.detectives[d].tickets_concealed = game.detectives[d].tickets_concealed - (moves[d].ticket == 8u8 ? 1u8 : 0u8);
                 }
-
-                game.detectives[d].tickets_taxi = game.detectives[d].tickets_taxi - (moves[d].ticket == 1u8 ? 1u8 : 0u8);
-                game.detectives[d].tickets_bus = game.detectives[d].tickets_bus - (moves[d].ticket == 2u8 ? 1u8 : 0u8);
-                game.detectives[d].tickets_underground = game.detectives[d].tickets_underground - (moves[d].ticket == 4u8 ? 1u8 : 0u8);
-                game.detectives[d].tickets_concealed = game.detectives[d].tickets_concealed - (moves[d].ticket == 8u8 ? 1u8 : 0u8);
             }
 
             games.set(game_id, game);
