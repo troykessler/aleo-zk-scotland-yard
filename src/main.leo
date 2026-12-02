@@ -12,6 +12,7 @@ const MISTERX_TICKETS_UNDERGROUND: u8 = 3;
 const MISTERX_TICKETS_CONCEALED: u8 = 4;
 const MISTERX_TICKETS_DOUBLE_MOVE: u8 = 2;
 
+// one player controls all four detectives
 const GAME_DETECTIVES: u8 = 4;
 const GAME_ONGOING: u8 = 0;
 const GAME_MISTERX_WON: u8 = 1;
@@ -73,8 +74,7 @@ fn is_in_starting_positions(position: u8) -> bool {
     return false;
 }
 
-// draw from the remaining positions, then remove each draw by replacing 
-// it with the last remaining position
+// the same game id gives the same starts; removing each pick prevents duplicates
 fn get_detective_start_positions(game_id: u64) -> [u8; GAME_DETECTIVES] {
     let available = STARTING_POSITIONS;
     let positions = [0u8; GAME_DETECTIVES];
@@ -136,6 +136,7 @@ fn append_position(trace: [u8; MAX_MOVES + 1], index: u8, position: u8, active: 
     return updated;
 }
 
+// misterx shows his position on moves 3, 8, 13, 18 and 24
 fn public_position_trace(trace: [u8; MAX_MOVES + 1]) -> [u8; MAX_MOVES + 1] {
     let revealed = [0u8; MAX_MOVES + 1];
 
@@ -153,6 +154,7 @@ fn validate_ticket(move: Move, active: bool) {
     assert(!active || move.ticket == TICKET_TAXI || move.ticket == TICKET_BUS
         || move.ticket == TICKET_UNDERGROUND || move.ticket == TICKET_CONCEALED);
 
+    // a concealed ticket works on any route, including ferries
     let can_use_route = move.ticket == TICKET_CONCEALED
         ? move.transport_mask != 0u8
         : (move.transport_mask & move.ticket) != 0u8;
@@ -183,6 +185,7 @@ fn get_merkle_root(
     move: Move,
     active: bool,
 ) -> field {
+    // map connections work both ways, so always hash the lower station first
     let low = from_position < move.to_position ? from_position : move.to_position;
     let high = from_position < move.to_position ? move.to_position : from_position;
 
@@ -250,6 +253,7 @@ program scotlandyard.aleo {
         assert_neq(misterx, detective);
         assert(is_in_starting_positions(misterx_start_position));
 
+        // misterx can choose any listed start that no detective occupies
         let detective_positions = get_detective_start_positions(unverified_game_id);
         for d in 0u8..GAME_DETECTIVES {
             assert_neq(misterx_start_position, detective_positions[d]);
@@ -322,7 +326,8 @@ program scotlandyard.aleo {
             detective_positions[d] = detective_position;
         }
 
-        // resolve current capture and victory before attempting either leg
+        // we assume misterx keeps submitting, even when caught or all detectives have given up
+        // being caught still takes priority if all detectives have given up
         let status = caught ? GAME_DETECTIVES_WON
             : (detectives_active ? GAME_ONGOING : GAME_MISTERX_WON);
 
@@ -343,6 +348,7 @@ program scotlandyard.aleo {
             // zero is a resignation; unused legs cannot affect the result
             status = requested && (occupied || moves[leg].to_position == 0u8) ? GAME_DETECTIVES_WON : status;
 
+            // a losing leg ends the game without checking its route or spending its ticket
             let active = requested && status == GAME_ONGOING;
 
             validate_ticket(moves[leg], active);
@@ -358,6 +364,7 @@ program scotlandyard.aleo {
             tickets[leg] = active ? moves[leg].ticket : 0u8;
         }
 
+        // a double move uses one double ticket plus a travel ticket for each completed leg
         let spend_double = use_double && applied[0u8];
         assert(!spend_double || position_idx < MAX_MOVES - 1u8);
 
@@ -426,6 +433,7 @@ program scotlandyard.aleo {
         for d in 0u8..GAME_DETECTIVES {
             assert_eq(detective, unverified_game.detectives[d].addr);
 
+            // zero means giving up for good; we trust the player to do this when no move is left
             let active = !unverified_game.detectives[d].lost && moves[d].to_position != 0u8;
 
             for other in 0u8..GAME_DETECTIVES {
