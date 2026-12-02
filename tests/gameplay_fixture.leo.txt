@@ -1,0 +1,24 @@
+
+    // test setup lives only in the isolated copy of the program
+    fn test_setup(taxi: u8, bus: u8, double: u8, turn: u8, index: u8, detective_position: u8, retired: bool, map_root: field) -> (Game, MisterXTrace, Final) {
+        let owner = std::ctx::caller();
+        let misterx = new_player(owner, true);
+        misterx.tickets_taxi = taxi;
+        misterx.tickets_bus = bus;
+        misterx.tickets_double_move = double;
+        let detectives = [new_player(owner, false); GAME_DETECTIVES];
+        for d in 0u8..GAME_DETECTIVES {
+            detectives[d].position_trace[0u8] = detective_position + d;
+            detectives[d].lost = retired;
+        }
+        let game = Game { map_id: 0u64, status: GAME_ONGOING, turn, misterx, detectives };
+        let positions = [0u8; MAX_MOVES + 1];
+        for i in 0u8..MAX_MOVES + 1u8 { positions[i] = i <= index ? 13u8 : 0u8; }
+        let trace = MisterXTrace { owner, game_id: 0u64, position_trace: positions };
+        return (game, trace, final { maps.set(0u64, map_root); games.set(0u64, game); });
+    }
+    view fn test_game() -> Game { return games.get(0u64); }
+
+    fn test_set_game(game: Game) -> Final { return final { games.set(0u64, game); }; }
+
+    fn test_map(root: field) -> Final { return final { maps.set(0u64, root); }; }

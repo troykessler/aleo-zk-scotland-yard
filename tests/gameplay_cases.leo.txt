@@ -1,0 +1,456 @@
+
+import scotlandyard.aleo;
+
+fn edge_pair(a: u8, b: u8, c: u8, d: u8, mask: u8, first_ticket: u8, second_ticket: u8) -> ([scotlandyard.aleo::Move; 2], field) {
+    let first = Poseidon4::hash_to_field([a < b ? a : b, a < b ? b : a, mask]);
+    let second = Poseidon4::hash_to_field([c < d ? c : d, c < d ? d : c, mask]);
+    let first_proof = [0field; 9];
+    let second_proof = [0field; 9];
+    first_proof[0u8] = second;
+    second_proof[0u8] = first;
+    let root = Poseidon4::hash_to_field([first, second]);
+    for i in 0u8..8u8 { root = Poseidon4::hash_to_field([root, 0field]); }
+    return ([
+        scotlandyard.aleo::Move { leaf_index: 0u16, merkle_proof: first_proof, to_position: b, transport_mask: mask, ticket: first_ticket },
+        scotlandyard.aleo::Move { leaf_index: 1u16, merkle_proof: second_proof, to_position: d, transport_mask: mask, ticket: second_ticket },
+    ], root);
+}
+fn route(first_ticket: u8, second_ticket: u8) -> ([scotlandyard.aleo::Move; 2], field) {
+    return edge_pair(13u8, 26u8, 26u8, 34u8, 3u8, first_ticket, second_ticket);
+}
+fn assert_sightings(trace: [u8; 25], p3: u8, p8: u8, p13: u8, p18: u8, p24: u8) {
+    for i in 0u8..25u8 {
+        let expected = i == 3u8 ? p3 : (i == 8u8 ? p8 : (i == 13u8 ? p13 : (i == 18u8 ? p18 : (i == 24u8 ? p24 : 0u8))));
+        assert_eq(trace[i], expected);
+    }
+}
+
+program gameplay.aleo {
+    @noupgrade constructor() {}
+    @test
+    fn test_create_game_starts() -> Final {
+        let positions = scotlandyard.aleo::detective_start_positions(0u64);
+        let starts: [u8; 18] = [13, 26, 29, 34, 50, 53, 91, 94, 103, 112, 117, 132, 138, 141, 155, 174, 197, 198];
+        let chosen = 0u8;
+        for i in 0u8..18u8 {
+            let occupied = false;
+            for d in 0u8..4u8 { occupied = occupied || starts[i] == positions[d]; }
+            chosen = chosen == 0u8 && !occupied ? starts[i] : chosen;
+        }
+        let setup = scotlandyard.aleo::test_map(123field);
+        let (trace, action) = scotlandyard.aleo::create_game(
+            0u64, chosen, 0u64, aleo1s04xz7v48t8jyf5kyzv5f080ctm3wfcrv0ezk2u0l863q79neuxsv2yg9n,
+        );
+        assert_eq(trace.position_trace[0u8], chosen);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.misterx.position_trace, [0u8; 25]);
+            assert_eq(saved.turn, 0u8);
+            for d in 0u8..4u8 { assert_eq(saved.detectives[d].position_trace[0u8], positions[d]); }
+        };
+    }
+
+    @test
+    fn test_double_move() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        assert_eq(updated.position_trace[0u8], 13u8);
+        assert_eq(updated.position_trace[1u8], 26u8);
+        assert_eq(updated.position_trace[2u8], 34u8);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.misterx.tickets_taxi, 1u8);
+            assert_eq(saved.misterx.tickets_bus, 0u8);
+            assert_eq(saved.misterx.tickets_double_move, 1u8);
+            assert_eq(saved.misterx.ticket_trace[0u8], 1u8);
+            assert_eq(saved.misterx.ticket_trace[1u8], 2u8);
+            assert_eq(saved.misterx.position_trace, [0u8; 25]);
+            assert_eq(saved.turn, 1u8);
+            assert_eq(saved.status, 0u8);
+        };
+    }
+
+    @test
+
+    fn test_single_ignores_second() -> Final {
+        let (moves, root) = route(1u8, 255u8);
+        moves[1u8].leaf_index = 65535u16; moves[1u8].to_position = 91u8;
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 0u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+    assert_eq(saved.status, 0u8);
+    assert_eq(saved.misterx.tickets_taxi, 1u8);
+    assert_eq(saved.misterx.tickets_bus, 1u8);
+    assert_eq(saved.misterx.tickets_double_move, 0u8);
+    assert_eq(saved.misterx.ticket_trace[1u8], 0u8);
+    assert_eq(saved.misterx.position_trace, [0u8; 25]);
+    assert_eq(saved.turn, 1u8);
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_no_double_ticket() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 0u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_not_enough_taxi() -> Final {
+        let (moves, root) = route(1u8, 1u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(1u8, 1u8, 2u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_bad_second_route() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        moves[1u8].to_position = 50u8;
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_needs_two_trace_slots() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 23u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_misterx_wrong_turn() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 1u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_detectives_wrong_turn() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 0u8, 91u8, false, root);
+        let skip = moves[0u8];
+        skip.to_position = 0u8;
+        let action = scotlandyard.aleo::move_detectives(0u64, game, [skip; 4]);
+        return final { setup.run(); action.run(); };
+    }
+    @test
+
+    fn test_concealed_mask_8() -> Final {
+        let (moves, root) = edge_pair(13u8, 26u8, 26u8, 34u8, 8u8, 8u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 0u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        assert_eq(saved.misterx.tickets_concealed, 3u8);
+        assert_eq(saved.misterx.tickets_taxi, 0u8);
+        assert_eq(saved.misterx.tickets_bus, 0u8);
+        assert_eq(saved.misterx.ticket_trace[0u8], 8u8);
+        assert_sightings(saved.misterx.position_trace, 0u8, 0u8, 0u8, 0u8, 0u8);
+
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_taxi_cannot_use_ferry() -> Final {
+        let (moves, root) = edge_pair(13u8, 26u8, 26u8, 34u8, 8u8, 1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+
+        };
+    }
+
+    @test
+
+    fn test_reveal_single() -> Final {
+        let (moves, root) = edge_pair(13u8, 26u8, 26u8, 34u8, 3u8, 1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 2u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_sightings(saved.misterx.position_trace, 26u8, 0u8, 0u8, 0u8, 0u8);
+        };
+    }
+
+    @test
+
+    fn test_reveal_double_first() -> Final {
+        let (moves, root) = edge_pair(13u8, 26u8, 26u8, 34u8, 3u8, 1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 2u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+        assert_eq(updated.position_trace[4u8], 34u8);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_sightings(saved.misterx.position_trace, 26u8, 0u8, 0u8, 0u8, 0u8);
+        };
+    }
+
+    @test
+
+    fn test_reveal_double_second() -> Final {
+        let (moves, root) = edge_pair(13u8, 26u8, 26u8, 34u8, 3u8, 1u8, 2u8);
+
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 0u8, 6u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, true);
+
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_sightings(saved.misterx.position_trace, 13u8, 34u8, 0u8, 0u8, 0u8);
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_duplicate_destinations() -> Final {
+        let (pair, root) = edge_pair(13u8, 26u8, 14u8, 26u8, 3u8, 1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 1u8, 0u8, 13u8, false, root);
+        game.detectives[1u8].lost = false;
+        let revise = scotlandyard.aleo::test_set_game(game);
+        let skip = pair[0u8];
+        skip.to_position = 0u8;
+        skip.ticket = 0u8;
+        let moves = [skip; 4];
+        moves[0u8] = pair[0u8];
+        moves[1u8] = pair[1u8];
+        let action = scotlandyard.aleo::move_detectives(0u64, game, moves);
+        return final {
+            setup.run(); revise.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.detectives[0u8].position_trace[1u8], 26u8);
+            assert_eq(saved.turn, 0u8);
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_retired_piece_blocks() -> Final {
+        let (pair, root) = edge_pair(13u8, 14u8, 14u8, 26u8, 3u8, 1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 2u8, 1u8, 0u8, 13u8, false, root);
+        game.detectives[1u8].lost = true;
+        let revise = scotlandyard.aleo::test_set_game(game);
+        let skip = pair[0u8];
+        skip.to_position = 0u8;
+        skip.ticket = 0u8;
+        let moves = [skip; 4];
+        moves[0u8] = pair[0u8];
+        moves[1u8] = skip;
+        let action = scotlandyard.aleo::move_detectives(0u64, game, moves);
+        return final {
+            setup.run(); revise.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.detectives[0u8].position_trace[1u8], 14u8);
+            assert_eq(saved.turn, 0u8);
+        };
+    }
+
+    @test
+    fn test_mixed_ticket_transfers() -> Final {
+        let (pair, root) = edge_pair(91u8, 95u8, 92u8, 96u8, 3u8, 1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 2u8, 1u8, 0u8, 91u8, false, root);
+        let skip = pair[0u8];
+        skip.to_position = 0u8;
+        skip.ticket = 255u8;
+        skip.leaf_index = 65535u16;
+        let action = scotlandyard.aleo::move_detectives(0u64, game, [pair[0u8], pair[1u8], skip, skip]);
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.misterx.tickets_taxi, 1u8);
+            assert_eq(saved.misterx.tickets_bus, 1u8);
+            assert_eq(saved.misterx.tickets_underground, 3u8);
+            assert_eq(saved.detectives[0u8].tickets_taxi, 9u8);
+            assert_eq(saved.detectives[1u8].tickets_bus, 7u8);
+            assert(saved.detectives[2u8].lost);
+            assert(saved.detectives[3u8].lost);
+            assert_eq(saved.turn, 0u8);
+        };
+    }
+    @test
+    fn test_spend_received_ticket() -> Final {
+        let (pair, root) = edge_pair(91u8, 95u8, 13u8, 91u8, 1u8, 1u8, 1u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 2u8, 1u8, 0u8, 91u8, false, root);
+        let skip = pair[0u8];
+        skip.to_position = 0u8;
+        skip.ticket = 0u8;
+        let detective_action = scotlandyard.aleo::move_detectives(0u64, game, [pair[0u8], skip, skip, skip]);
+        let next_game = game;
+        next_game.turn = 0u8;
+        next_game.misterx.tickets_taxi = 1u8;
+        next_game.detectives[0u8].position_trace[1u8] = 95u8;
+        next_game.detectives[0u8].ticket_trace[0u8] = 1u8;
+        next_game.detectives[0u8].tickets_taxi = 9u8;
+        for d in 1u8..4u8 { next_game.detectives[d].lost = true; }
+        let (updated, misterx_action) = scotlandyard.aleo::move_misterx(0u64, next_game, trace, [pair[1u8], skip], false);
+        return final {
+            setup.run(); detective_action.run(); misterx_action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.status, 0u8);
+            assert_eq(saved.misterx.tickets_taxi, 0u8);
+            assert_eq(saved.misterx.ticket_trace[0u8], 1u8);
+            assert_eq(saved.misterx.position_trace, [0u8; 25]);
+        };
+    }
+
+    @test
+    fn test_caught_reveals_full_trace() -> Final {
+        let (moves, root) = route(255u8, 255u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 0u8, 0u8, 2u8, 13u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+        let expected_trace = trace.position_trace;
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.status, 2u8);
+            assert(saved.misterx.lost);
+            assert_eq(saved.misterx.position_trace, expected_trace);
+            assert_eq(saved.misterx.ticket_trace, [0u8; 24]);
+        };
+    }
+
+    @test
+    fn test_capture_next_turn() -> Final {
+        let (pair, root) = edge_pair(91u8, 13u8, 13u8, 26u8, 1u8, 1u8, 1u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 0u8, 1u8, 2u8, 91u8, false, root);
+        let skip = pair[0u8];
+        skip.to_position = 0u8;
+        skip.ticket = 255u8;
+        let detective_action = scotlandyard.aleo::move_detectives(0u64, game, [pair[0u8], skip, skip, skip]);
+        let next_game = game;
+        next_game.turn = 0u8;
+        next_game.misterx.tickets_taxi = 1u8;
+        next_game.detectives[0u8].position_trace[1u8] = 13u8;
+        next_game.detectives[0u8].ticket_trace[0u8] = 1u8;
+        next_game.detectives[0u8].tickets_taxi = 9u8;
+        for d in 1u8..4u8 { next_game.detectives[d].lost = true; }
+        let (updated, result) = scotlandyard.aleo::move_misterx(0u64, next_game, trace, [skip; 2], false);
+        let expected_trace = trace.position_trace;
+        return final {
+            setup.run(); detective_action.run(); result.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.status, 2u8);
+            assert(saved.misterx.lost);
+            assert_eq(saved.misterx.position_trace, expected_trace);
+            assert_eq(saved.misterx.tickets_taxi, 1u8);
+        };
+    }
+
+    @test
+    fn test_all_retired_full_trace() -> Final {
+        let (moves, root) = route(255u8, 255u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 0u8, 0u8, 2u8, 91u8, true, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+        let expected_trace = trace.position_trace;
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.status, 1u8);
+            assert(!saved.misterx.lost);
+            assert_eq(saved.misterx.position_trace, expected_trace);
+            assert_eq(saved.misterx.ticket_trace, [0u8; 24]);
+        };
+    }
+
+    @test
+    fn test_resignation_full_trace() -> Final {
+        let (moves, root) = route(255u8, 255u8);
+        moves[0u8].to_position = 0u8;
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(0u8, 0u8, 0u8, 0u8, 2u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+        let expected_trace = trace.position_trace;
+        return final {
+            setup.run(); action.run();
+            let saved = scotlandyard.aleo::test_game();
+            assert_eq(saved.status, 2u8);
+            assert(saved.misterx.lost);
+            assert_eq(saved.misterx.position_trace, expected_trace);
+            assert_eq(saved.misterx.ticket_trace, [0u8; 24]);
+        };
+    }
+
+    @test
+    @should_fail
+    fn test_forged_game_rejected() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 0u8, 0u8, 0u8, 91u8, false, root);
+        game.misterx.tickets_taxi = 20u8;
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+        return final { setup.run(); action.run(); };
+    }
+
+    @test
+    @should_fail
+    fn test_bad_proof_rejected() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 0u8, 0u8, 0u8, 91u8, false, root);
+        moves[0u8].merkle_proof = [0field; 9];
+        let (updated, action) = scotlandyard.aleo::move_misterx(0u64, game, trace, moves, false);
+        return final { setup.run(); action.run(); };
+    }
+
+    @test
+    @should_fail
+    fn test_wrong_game_record_rejected() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        let (game, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 0u8, 0u8, 0u8, 91u8, false, root);
+        let (updated, action) = scotlandyard.aleo::move_misterx(1u64, game, trace, moves, false);
+        return final { setup.run(); action.run(); };
+    }
+
+}
