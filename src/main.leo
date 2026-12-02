@@ -136,12 +136,27 @@ fn append_position(trace: [u8; MAX_MOVES + 1], index: u8, position: u8, active: 
     return updated;
 }
 
+fn public_position_trace(trace: [u8; MAX_MOVES + 1]) -> [u8; MAX_MOVES + 1] {
+    let revealed = [0u8; MAX_MOVES + 1];
+
+    revealed[3u8] = trace[3u8];
+    revealed[8u8] = trace[8u8];
+    revealed[13u8] = trace[13u8];
+    revealed[18u8] = trace[18u8];
+    revealed[24u8] = trace[24u8];
+
+    return revealed;
+}
+
 // proof-context helper calls may be evaluated even in an inactive branch
 fn validate_ticket(move: Move, active: bool) {
     assert(!active || move.ticket == TICKET_TAXI || move.ticket == TICKET_BUS
         || move.ticket == TICKET_UNDERGROUND || move.ticket == TICKET_CONCEALED);
 
-    assert(!active || (move.transport_mask & move.ticket) != 0u8);
+    let can_use_route = move.ticket == TICKET_CONCEALED
+        ? move.transport_mask != 0u8
+        : (move.transport_mask & move.ticket) != 0u8;
+    assert(!active || can_use_route);
 }
 
 // an inactive player keeps their trace and spends no ticket. keep assignments
@@ -325,9 +340,10 @@ program scotlandyard.aleo {
                 occupied = occupied || detective_positions[d] == moves[leg].to_position;
             }
 
-            status = requested && occupied ? GAME_DETECTIVES_WON : status;
+            // zero is a resignation; unused legs cannot affect the result
+            status = requested && (occupied || moves[leg].to_position == 0u8) ? GAME_DETECTIVES_WON : status;
 
-            let active = requested && !occupied;
+            let active = requested && status == GAME_ONGOING;
 
             validate_ticket(moves[leg], active);
 
@@ -352,8 +368,10 @@ program scotlandyard.aleo {
             position_trace: updated_position_trace,
         };
 
-        // reveal the full position trace when the game ends
-        let misterx_position_trace = status == GAME_ONGOING ? unverified_game.misterx.position_trace : updated_position_trace;
+        // reveal scheduled sightings during play and the full trace when the game ends
+        let misterx_position_trace = status == GAME_ONGOING
+            ? public_position_trace(updated_position_trace)
+            : updated_position_trace;
 
         return (
             updated_misterx_trace,
@@ -397,11 +415,22 @@ program scotlandyard.aleo {
         let position_idxs: [u8; GAME_DETECTIVES] = [0u8; GAME_DETECTIVES];
         let updated_position_traces: [[u8; MAX_MOVES + 1u8]; GAME_DETECTIVES] = [[0u8; MAX_MOVES + 1u8]; GAME_DETECTIVES];
         let lost: [bool; GAME_DETECTIVES] = [false; GAME_DETECTIVES];
+        let positions = [0u8; GAME_DETECTIVES];
 
+        for d in 0u8..GAME_DETECTIVES {
+            let (position, _) = current_position(unverified_game.detectives[d].position_trace);
+            positions[d] = position;
+        }
+
+        // resolve in array order; retired detectives still occupy their stations
         for d in 0u8..GAME_DETECTIVES {
             assert_eq(detective, unverified_game.detectives[d].addr);
 
             let active = !unverified_game.detectives[d].lost && moves[d].to_position != 0u8;
+
+            for other in 0u8..GAME_DETECTIVES {
+                assert(!active || d == other || moves[d].to_position != positions[other]);
+            }
 
             if !active {
                 lost[d] = true;
@@ -421,6 +450,8 @@ program scotlandyard.aleo {
                     unverified_game.detectives[d].position_trace, position_idx, moves[d].to_position, active,
                 );
             }
+
+            positions[d] = active ? moves[d].to_position : positions[d];
         }
 
         return final {
