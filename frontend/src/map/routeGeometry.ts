@@ -48,10 +48,14 @@ const routes = edges.flatMap(({ a, b, mask }) =>
     // Both lines bend back at the southern edge. Choose lane sides that stay
     // continuous with the bus lane approaching 187 from station 128.
     const reverse = key === '128-185-4' || key === '185-187-2'
-    const d = streetPath(points, reverse ? -lane : lane)
-    return { key, a, b, mode, d }
+    return { key, a, b, mode, d: streetPath(points, reverse ? -lane : lane) }
   }),
 )
+
+export function routeForMove(from: number, to: number, mask: number) {
+  const low = Math.min(from, to), high = Math.max(from, to)
+  return routes.find(r => r.a === low && r.b === high && (r.mode.bit & mask))
+}
 
 export const surfaceStreets = [...new Set(routes.filter(route => route.mode.bit <= 2).map(route => route.d))].join(' ')
 

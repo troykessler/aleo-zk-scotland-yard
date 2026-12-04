@@ -14,7 +14,9 @@ const lobby = await api.getActiveGames(walletAddress, { limit: 8 })
 - `getGame` returns the public board or `null` for a missing ID. Its `plaintext` field can be passed as the public Game argument to either move transition.
 - `getGamesPage` returns games newest first. Pass `nextBefore` as `before` to read the next page. `nextGameId()` reads the counter used by `create_game`.
 - `getActiveGames` returns `{ game, yourTurn }` entries for either role, the active count, and `nextOffset`. Pass that offset to read the next page. Refresh from offset zero after a game ends because the contract moves the last active entry into the vacated slot.
-- IDs, counts, and cursors are decimal strings. A null cursor marks the last page. Page sizes are 1–20. All four methods accept an optional `AbortSignal`, passed in the options object for paged queries.
+- IDs, counts, and cursors are decimal strings. A null cursor marks the last page. Page sizes are 1–20. All methods accept an optional `AbortSignal`, passed in the options object for paged queries.
+
+`creationPreview(signal?)` reads the atomic `creation_preview__` storage value and checks the published map root against the London CSV. It returns `{ id, starts, detectives }`. Publishing a map initializes the preview. Each successful creation advances it in the same transaction as the game counter.
 
 New games appear in both players’ lobbies on creation. When upgrading an existing deployment, call `index_active_game(game_id)` once per previously active game. Repeating the call is safe.
 

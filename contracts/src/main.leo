@@ -56,6 +56,16 @@ struct Game {
     detectives: [Player; GAME_DETECTIVES],
 }
 
+struct CreationPreview {
+    game_id: u64,
+    starts: [u8; STARTING_POSITION_COUNT],
+    detectives: [u8; GAME_DETECTIVES],
+}
+
+fn preview_for(game_id: u64) -> CreationPreview {
+    return CreationPreview { game_id, starts: STARTING_POSITIONS, detectives: get_detective_start_positions(game_id) };
+}
+
 struct PlayerSlot {
     player: address,
     slot: u64,
@@ -246,6 +256,7 @@ final fn remove_active_game(player: address, game_id: u64) {
 
 program scotlandyard.aleo {
     storage game_counter: u64;
+    storage creation_preview: CreationPreview;
     storage map_counter: u64;
 
     mapping games: u64 => Game;
@@ -277,6 +288,7 @@ program scotlandyard.aleo {
             let map_id: u64 = map_counter.unwrap_or(0u64);
             maps.set(map_id, map_root);
             map_counter = map_id + 1;
+            creation_preview = preview_for(game_counter.unwrap_or(0u64));
         };
     }
 
@@ -332,6 +344,7 @@ program scotlandyard.aleo {
                 add_active_game(misterx, game_id);
                 add_active_game(detective, game_id);
                 game_counter = game_id + 1;
+                creation_preview = preview_for(game_id + 1);
             }
         );
     }

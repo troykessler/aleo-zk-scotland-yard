@@ -10,6 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@provablehq/aleo-types": "1.3.0",
+    "@provablehq/aleo-wallet-adapter-shield": "1.6.0",
+    "@provablehq/aleo-wallet-standard": "1.6.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

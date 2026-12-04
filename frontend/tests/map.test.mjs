@@ -16,3 +16,21 @@ test('the street atlas covers every CSV station and every permitted transport co
     assert.ok(points.every(p => p.length === 2 && p.every(Number.isFinite)), key)
   }
 })
+
+test('only scheduled public sightings become pins and a repeat visit updates the existing station', async () => {
+  const { publicSightings } = await import('../src/map/sightings.ts')
+  const trace = Array(25).fill(0)
+  trace[0] = 132
+  trace[3] = 26
+  trace[4] = 27
+  trace[8] = 155
+  trace[13] = 26
+  assert.deepEqual(publicSightings(trace, 2), [])
+  assert.deepEqual(publicSightings(trace, 3), [{ station:26, move:3, opacity:1 }])
+  const [past] = publicSightings(trace, 4)
+  assert.ok(past.opacity < 1)
+  const [older, current] = publicSightings(trace, 8)
+  assert.ok(older.opacity < past.opacity)
+  assert.equal(current.opacity, 1)
+  assert.deepEqual(publicSightings(trace, 13).map(pin => [pin.station,pin.move]), [[26,13],[155,8]])
+})

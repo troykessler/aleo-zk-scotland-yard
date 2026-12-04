@@ -34,7 +34,7 @@ def read_edges(path):
     return [(low, high, edges[low, high]) for low, high in sorted(edges)]
 
 
-def leo_source(edges):
+def leo_source(edges, include_tree=False):
     """Hash typed u8 triples, right-pad with empty edges, then hash ordered field pairs."""
     if len(edges) > LEAF_COUNT:
         raise ValueError(f"map contains {len(edges)} edges; maximum is {LEAF_COUNT}")
@@ -48,6 +48,7 @@ def leo_source(edges):
         lines.append("let empty = Poseidon4::hash_to_field([0u8, 0u8, 0u8]);")
         nodes.extend(["empty"] * (LEAF_COUNT - len(nodes)))
 
+    levels = [nodes]
     level = 0
     while len(nodes) > 1:
         parents = []
@@ -56,12 +57,18 @@ def leo_source(edges):
             lines.append(f"let {parent} = Poseidon4::hash_to_field([{nodes[i]}, {nodes[i + 1]}]);")
             parents.append(parent)
         nodes = parents
+        levels.append(nodes)
         level += 1
+    if include_tree:
+        types = ", ".join(f"[field; {len(row)}]" for row in levels)
+        lines[2] = f"fn root() -> ({types}) {{"
+        arrays = ", ".join("[" + ", ".join(row) + "]" for row in levels)
+        return "\n".join([*lines, f"return ({arrays});", "}", "}"])
     return "\n".join([*lines, f"return {nodes[0]};", "}", "}"])
 
 
-def map_root(path):
-    source = leo_source(read_edges(path))
+def map_root(path, include_tree=False):
+    source = leo_source(read_edges(path), include_tree)
     with tempfile.TemporaryDirectory() as directory:
         project = Path(directory)
         (project / "src").mkdir()
@@ -76,17 +83,26 @@ def map_root(path):
         )
         if result.returncode:
             raise ValueError(result.stdout.strip())
-        return json.loads((project / "result.json").read_text())["outputs"][0]
+        outputs = json.loads((project / "result.json").read_text())["outputs"]
+        if include_tree:
+            import re
+            return [re.findall(r"([0-9]+)field", row) for row in outputs]
+        return outputs[0]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("maps", nargs="*", type=Path, metavar="CSV")
-    paths = parser.parse_args().maps or sorted(MAPS.glob("*.csv"))
+    parser.add_argument("--tree", action="store_true", help="print Merkle levels as JSON for frontend move proofs")
+    args = parser.parse_args()
+    paths = args.maps or sorted(MAPS.glob("*.csv"))
     if not paths:
         parser.exit(1, f"No map CSVs in {MAPS}\n")
     for path in paths:
         try:
-            print(f"{path.name}\t{map_root(path)}")
+            if args.tree:
+                print(json.dumps(map_root(path, True), separators=(",", ":")))
+            else:
+                print(f"{path.name}\t{map_root(path)}")
         except (OSError, csv.Error, ValueError) as error:
             parser.exit(1, f"{path}: {error}\n")

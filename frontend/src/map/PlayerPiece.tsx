@@ -1,13 +1,17 @@
 import { stationPositions } from './stations'
 
 export const pieces = {
-  misterX: { name: 'Mr. X', color: '#283337', services: 15 },
-  detective: { name: 'Detective', color: '#374e89', services: 7 },
+  misterX: { name: 'Mr. X', color: '#283337' },
+  detective: { name: 'Detective', color: '#374e89' },
 } as const
 
 export type Piece = keyof typeof pieces
-export const pieceRoles = Object.keys(pieces) as Piece[]
-export type Positions = Record<Piece, number>
+export type PlacedPiece = {
+  role: Piece; station: number; number?: number
+  planStatus?: 'Needs move' | 'Planned'
+  historical?: boolean
+  sighting?: { move: number; opacity: number }
+}
 
 // Prefer a pin above its stop. Try the other sides in crowded parts of the map.
 const pinOffsets = [
@@ -15,10 +19,10 @@ const pinOffsets = [
   { dx: -25, dy: 0, angle: -90 }, { dx: 25, dy: 0, angle: 90 },
 ]
 
-export function placePins(positions: Positions) {
+export function placePins(positions: PlacedPiece[]) {
   const occupied: { x: number; y: number }[] = []
-  return pieceRoles.map(role => {
-    const station = positions[role]
+  return positions.map(piece => {
+    const { station } = piece
     const [sx, sy] = stationPositions[station]
     const candidates = pinOffsets.map(({ dx, dy, angle }) => {
       const x = sx + dx, y = sy + dy
@@ -29,7 +33,7 @@ export function placePins(positions: Positions) {
     })
     const pin = candidates.find(p => p.clearance >= 14) ?? candidates.reduce((a, b) => a.clearance >= b.clearance ? a : b)
     occupied.push(pin)
-    return { role, station, ...pin }
+    return { ...piece, ...pin }
   })
 }
 

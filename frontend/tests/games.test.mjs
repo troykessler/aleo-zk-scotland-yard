@@ -86,3 +86,25 @@ test('distinguishes empty mappings, an old deployment and invalid values', async
   await assert.rejects(api.getGame('18446744073709551616'), /u64 ID/)
   await assert.rejects(api.getGamesPage({ limit: 0 }), /Page size/)
 })
+
+test('validates the London board and the atomic creation preview', async t => {
+  const starts = [13,26,29,34,50,53,91,94,103,112,117,132,138,141,155,174,197,198]
+  const snapshot = stops => `{game_id: 9007199254740993u64, starts: [${starts.map(n=>n+'u8')}], detectives: [${stops.map(n=>n+'u8')}]}`
+  const key = 'mapping/creation_preview__/false'
+  const entries = {
+    [key]: snapshot([132,155,13,112]),
+    'mapping/maps/0u64': '1471082107008040752700863898781691133555468500434209567185051232019715679767field',
+  }
+  const api = client(t, entries)
+  assert.deepEqual(await api.creationPreview(), { id: '9007199254740993', starts, detectives: [132,155,13,112] })
+  for (const invalid of [[132,132,13,112], [132,155,13,1]]) {
+    entries[key] = snapshot(invalid)
+    await assert.rejects(api.creationPreview(), /starting positions/)
+  }
+  entries[key] = null
+  await assert.rejects(api.creationPreview(), /no published creation preview/)
+  for (const root of [null, '12field']) {
+    entries['mapping/maps/0u64'] = root
+    await assert.rejects(api.creationPreview(), /London map/)
+  }
+})
