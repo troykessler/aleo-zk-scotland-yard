@@ -56,6 +56,16 @@ struct Game {
     detectives: [Player; GAME_DETECTIVES],
 }
 
+struct PlayerSlot {
+    player: address,
+    slot: u64,
+}
+
+struct PlayerGame {
+    player: address,
+    game_id: u64,
+}
+
 struct Move {
     leaf_index: u16,
     merkle_proof: [field; MAP_MERKLE_ROOT_DEPTH],
@@ -209,12 +219,40 @@ fn get_merkle_root(
     return current_hash;
 }
 
+final fn add_active_game(player: address, game_id: u64) {
+    let slot = active_count.get_or_use(player, 0u64);
+    active_game.set(PlayerSlot { player, slot }, game_id);
+    active_slot.set(PlayerGame { player, game_id }, slot);
+    active_count.set(player, slot + 1u64);
+}
+
+final fn remove_active_game(player: address, game_id: u64) {
+    let key = PlayerGame { player, game_id };
+    // Games created before the index was deployed may finish before backfill.
+    if active_slot.contains(key) {
+        let slot = active_slot.get(key);
+        let last = active_count.get(player) - 1u64;
+        let last_key = PlayerSlot { player, slot: last };
+        if slot != last {
+            let moved_id = active_game.get(last_key);
+            active_game.set(PlayerSlot { player, slot }, moved_id);
+            active_slot.set(PlayerGame { player, game_id: moved_id }, slot);
+        }
+        active_game.remove(last_key);
+        active_slot.remove(key);
+        active_count.set(player, last);
+    }
+}
+
 program scotlandyard.aleo {
     storage game_counter: u64;
     storage map_counter: u64;
 
     mapping games: u64 => Game;
     mapping maps: u64 => field;
+    mapping active_count: address => u64;
+    mapping active_game: PlayerSlot => u64;
+    mapping active_slot: PlayerGame => u64;
 
     record MisterXTrace {
         owner: address,
@@ -291,9 +329,22 @@ program scotlandyard.aleo {
                     detectives,
                 });
 
+                add_active_game(misterx, game_id);
+                add_active_game(detective, game_id);
                 game_counter = game_id + 1;
             }
         );
+    }
+
+    // Anyone can index an older game. Both participants come from finalized state.
+    fn index_active_game(public game_id: u64) -> Final {
+        return final {
+            let game = games.get(game_id);
+            if game.status == GAME_ONGOING && !active_slot.contains(PlayerGame { player: game.misterx.addr, game_id }) {
+                add_active_game(game.misterx.addr, game_id);
+                add_active_game(game.detectives[0u8].addr, game_id);
+            }
+        };
     }
 
     fn move_misterx(
@@ -404,6 +455,10 @@ program scotlandyard.aleo {
                 game.turn = TURN_DETECTIVES;
 
                 games.set(game_id, game);
+                if status != GAME_ONGOING {
+                    remove_active_game(game.misterx.addr, game_id);
+                    remove_active_game(game.detectives[0u8].addr, game_id);
+                }
             }
         );
     }

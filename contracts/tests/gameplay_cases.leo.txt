@@ -46,8 +46,43 @@ program gameplay.aleo {
             setup.run(); action.run();
             let saved = scotlandyard.aleo::test_game();
             assert_eq(saved.misterx.position_trace, [0u8; 25]);
+            for i in 0u8..2u8 {
+                let player = i == 0u8 ? saved.misterx.addr : saved.detectives[0u8].addr;
+                let (count, id, slot) = scotlandyard.aleo::test_index(player, 0u64, 0u64);
+                assert_eq(count, 1u64); assert_eq(id, 0u64); assert_eq(slot, 0u64);
+            }
             assert_eq(saved.turn, 0u8);
             for d in 0u8..4u8 { assert_eq(saved.detectives[d].position_trace[0u8], positions[d]); }
+        };
+    }
+
+    @test
+    fn test_active_index_on_completion() -> Final {
+        let (moves, root) = route(1u8, 2u8);
+        let (first, trace, setup) = scotlandyard.aleo::test_setup(2u8, 1u8, 0u8, 0u8, 0u8, 13u8, false, root);
+        let detective = aleo1s04xz7v48t8jyf5kyzv5f080ctm3wfcrv0ezk2u0l863q79neuxsv2yg9n;
+        for d in 0u8..4u8 { first.detectives[d].addr = detective; }
+        let second = first;
+        // Reverse the roles so each player has an active game in both roles.
+        second.misterx.addr = detective;
+        for d in 0u8..4u8 { second.detectives[d].addr = first.misterx.addr; }
+        let seed = scotlandyard.aleo::test_legacy_pair(first, second);
+        let add_first = scotlandyard.aleo::index_active_game(0u64);
+        let repeat = scotlandyard.aleo::index_active_game(0u64);
+        let add_second = scotlandyard.aleo::index_active_game(1u64);
+        let (updated_trace, finish) = scotlandyard.aleo::move_misterx(0u64, first, trace, moves, false);
+        let after_finish = scotlandyard.aleo::index_active_game(0u64);
+        return final {
+            setup.run(); seed.run(); add_first.run(); repeat.run(); add_second.run();
+            finish.run(); after_finish.run();
+            let missing = 18446744073709551615u64;
+            for i in 0u8..2u8 {
+                let player = i == 0u8 ? first.misterx.addr : detective;
+                let (count, moved_id, new_slot) = scotlandyard.aleo::test_index(player, 0u64, 1u64);
+                assert_eq(count, 1u64); assert_eq(moved_id, 1u64); assert_eq(new_slot, 0u64);
+                let (_, old_tail, finished_slot) = scotlandyard.aleo::test_index(player, 1u64, 0u64);
+                assert_eq(old_tail, missing); assert_eq(finished_slot, missing);
+            }
         };
     }
 

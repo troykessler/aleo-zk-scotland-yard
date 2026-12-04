@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 
-MAPS = Path(__file__).resolve().parents[1] / "maps"
+MAPS = Path(__file__).resolve().parents[2] / "maps"
 MAP_MERKLE_ROOT_DEPTH = 9
 LEAF_COUNT = 1 << MAP_MERKLE_ROOT_DEPTH
 

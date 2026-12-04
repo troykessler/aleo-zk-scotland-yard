@@ -21,4 +21,17 @@
 
     fn test_set_game(game: Game) -> Final { return final { games.set(0u64, game); }; }
 
+    fn test_legacy_pair(first: Game, second: Game) -> Final {
+        return final { games.set(0u64, first); games.set(1u64, second); };
+    }
+
+    view fn test_index(player: address, slot: u64, game_id: u64) -> (u64, u64, u64) {
+        let missing = 18446744073709551615u64;
+        return (
+            active_count.get_or_use(player, 0u64),
+            active_game.get_or_use(PlayerSlot { player, slot }, missing),
+            active_slot.get_or_use(PlayerGame { player, game_id }, missing),
+        );
+    }
+
     fn test_map(root: field) -> Final { return final { maps.set(0u64, root); }; }
