@@ -8,7 +8,7 @@ export const pieces = {
 export type Piece = keyof typeof pieces
 export type PlacedPiece = {
   role: Piece; station: number; number?: number
-  planStatus?: 'Needs move' | 'Planned'
+  planStatus?: 'Needs move' | 'Planned' | 'No legal move'
   historical?: boolean
   sighting?: { move: number; opacity: number }
 }

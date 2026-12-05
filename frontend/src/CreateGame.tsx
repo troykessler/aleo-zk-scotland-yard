@@ -206,7 +206,7 @@ export function CreateGamePanel({ setup }: { setup: ReturnType<typeof useGameSet
         <ul>{preview.detectives.map(id => <li key={id}><svg viewBox="-16 -16 32 36" aria-hidden="true"><PlayerPiece role="detective"/></svg>{id}</li>)}</ul>
       </div>
       <h3 className="start-title">Choose your hideout</h3>
-      <p aria-live="polite">{station === null ? 'Pick a circled station on the map.' : 'Secret starting station · ' + station}</p>
+      <p aria-live="polite">{station === null ? `Pick one of the ${setup.starts.length} dark-ringed stations on the map.` : 'Secret starting station · ' + station}</p>
       {station !== null && <label className="setup-label">Detective’s Aleo address
         <input value={opponent} onChange={event => setup.setOpponent(event.target.value)} placeholder="aleo1…" disabled={locked}
           autoComplete="off" autoCapitalize="none" spellCheck={false}/>

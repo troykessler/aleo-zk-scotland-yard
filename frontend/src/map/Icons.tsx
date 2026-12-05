@@ -1,9 +1,11 @@
 import type { Mode } from './network'
 
-type IconName = Mode | 'search' | 'fit' | 'plus' | 'minus' | 'layers' | 'pin' | 'cursor'
+type IconName = Mode | 'search' | 'fit' | 'plus' | 'minus' | 'layers' | 'pin' | 'cursor' | 'lock' | 'check'
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   const shapes = {
+    lock: <><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></>,
+    check: <path d="m4 12 5 5L20 6"/>,
     Taxi: <><path d="m3 13 2-5h11l3 5 2 1v4H2v-4zM7 8l2-3h4l2 3M5 13h13" /><circle cx="6" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/></>,
     Bus: <><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 10h16M8 5v5m4-5v5m4-5v5M7 19v2m10-2v2M7 15h2m6 0h2"/></>,
     Underground: <><circle cx="12" cy="12" r="8"/><path d="M2 10h20v4H2z" fill="var(--icon-bg, white)"/></>,

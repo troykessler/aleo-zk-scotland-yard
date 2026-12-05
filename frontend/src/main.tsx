@@ -59,6 +59,7 @@ function GameApp({ connection }: { connection: ReturnType<typeof useShield> }) {
   const [selected, setSelected] = useState(34)
   const { camera, moveCamera, showStation } = useMapCamera()
   function selectStation(id: number) {
+    if (setup.locked || !setup.starts.includes(id)) return
     setup.choose(id)
     setSelected(id)
   }
@@ -78,8 +79,9 @@ function GameApp({ connection }: { connection: ReturnType<typeof useShield> }) {
           ]}
           toolbar={<MapToolbar tool={tool} setTool={setTool} mask={mask} toggle={bit => setMask(current => current ^ bit)} selected={selected}
             inspect={inspect} moving={false} destinations={[]} selectStation={selectStation}/>}
-          hint={tool === 'inspector' ? 'Select a station to inspect' : !setup.locked ? 'Choose a circled start' : undefined}
-          starts={setup.locked ? [] : setup.starts} moving={null} moves={[]} select={tool === 'inspector' ? inspect : selectStation}/>
+          hint={tool === 'inspector' ? 'Select a station to inspect' : !setup.locked ? `Choose one of ${setup.starts.length} circled hideouts` : undefined}
+          showSelected={tool === 'inspector'} starts={tool === 'inspector' ? undefined : setup.locked ? [] : setup.starts}
+          moving={null} moves={[]} select={tool === 'inspector' ? inspect : selectStation}/>
         <aside>
           <CreateGamePanel setup={setup}/>
         </aside>

@@ -85,7 +85,7 @@ function decodeStruct(plaintext: string) {
   return struct(JSON.parse(json))
 }
 
-function decodeGame(id: string, plaintext: string): Game {
+export function decodeGame(id: string, plaintext: string): Game {
   const game = decodeStruct(plaintext)
   const status = (['ongoing', 'misterx_won', 'detectives_won'] as const)[byte(game.status)]
   const turn = (['misterx', 'detectives'] as const)[byte(game.turn)]

@@ -175,9 +175,11 @@ aside .creation { padding: 0 }
 .case-body h3 small { font: 11px ui-monospace, monospace; color: var(--muted); float: right; padding-top: 4px }
 [data-ticket="1"] { --fare: #e4ad1f } [data-ticket="2"] { --fare: #199778 } [data-ticket="4"] { --fare: #d63778 } [data-ticket="8"] { --fare: #2e4854 }
 .turn-log summary { padding: 7px 0; cursor: pointer; font-size: 13px; font-weight: 600 }
-.case-action { padding: 7px 10px; margin: 6px 3px 4px 0; font-size: 12px; cursor: pointer }
-.case-action { border: 1px solid #9fae9f; background: #edf0e5; border-radius: 3px }
-.double-option { display: block; margin-top: 9px; font-size: 13px }
+.private-position { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; margin-block: 10px 14px; border: 1px solid #b9c3ba; border-radius: 5px; background: #edf1e9 }
+.private-position > svg { flex: none; margin-block-start: 2px }
+.private-position strong { font-size: 14px }
+.case-body .private-position p { margin: 3px 0 0; font-size: 12px }
+.private-position .case-action { margin-top: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; color: #fffaf0; background: #283337; border: 1px solid #283337; border-radius: 4px }
 .turn-log { border-top: 3px double #b2b9a7; padding: 15px 16px; background: #eceee4; overflow-wrap: anywhere }
 .turn-log ul { padding: 0; margin: 9px 0; list-style: none }
 .turn-log li { display: flex; gap: 9px; margin: 6px 0; font-size: 12px }
@@ -252,14 +254,13 @@ main { width: 100%; margin-block: 0; flex: 1 }
 .squad-card small { display: block; margin-top: 5px; font-size: 11px; color: #53625c }
 .squad-card .planned-leg, .squad-card .needs-move { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650 }
 .squad-card .planned-leg { color: #304c73 }
-.squad-card .needs-move { color: #795727 }
-.needs-move::before { content: ''; width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50% }
+.squad-card .needs-move { color: #973b32 }
+.needs-move::before { content: '!'; display: grid; place-items: center; width: 12px; height: 12px; font: bold 10px/1 Arial, sans-serif; color: white; background: #a94038; border-radius: 50% }
 .escape-planner { border-block: 1px solid var(--rule); padding: 0 0 12px }
 .double-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; margin-bottom: 5px }
 .double-toggle input { accent-color: #283337 }
 .escape-leg.selected { border-color: #7b8589; background: #f0f1ee }
 .escape-leg p, .squad-edit p { font-size: 12px; color: var(--muted) }
-.escape-planner .double-option { color: var(--muted); font-size: 12px }
 .escape-planner .squad-submit { width: 100% }
 .tickets { display: flex; flex-wrap: wrap; gap: 4px }
 .tickets span { align-items: center; gap: 4px; background: color-mix(in srgb, var(--fare, #7a857b) 12%, #fffef7);
@@ -270,6 +271,8 @@ main { width: 100%; margin-block: 0; flex: 1 }
 .squad-edit-actions, .squad-fares { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px }
 .squad-edit-actions button { padding: 3px 0; font-size: 11px; border: 0; color: #435b72; background: none; text-decoration: underline; text-underline-offset: 2px }
 .squad-edit-actions button:last-child { margin-left: auto }
+.squad-edit-actions .finish-plan { display: inline-flex; gap: 5px; align-items: center; padding: 7px 12px; font-size: 12px; font-weight: 650; color: white; background: #374e79; border-radius: 4px; text-decoration: none }
+.squad-edit-actions .finish-plan:hover { background: #293d62 }
 .squad-fares button { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #b0b9bf; border-radius: 12px; background: #fffef8; padding: 4px 9px; font-size: 12px }
 .escape-leg .squad-fares button[aria-pressed=true] { border-color: #283337; background: #283337 }
 .squad-fares button[aria-pressed=true] { border-color: #425982; background: #334a6c; color: white }
@@ -279,3 +282,36 @@ main { width: 100%; margin-block: 0; flex: 1 }
 .map [role="button"]:focus { outline: none }
 .map .map-focus { visibility: hidden; pointer-events: none }
 .map [role="button"]:focus-visible > .map-focus { visibility: visible }
+
+.play-board { min-width: 0; container-type: inline-size }
+.travel-log { margin-top: 12px; padding: 13px 15px 15px; border: 1px solid var(--rule); background: #faf9f2 }
+.travel-log header, .travel-number { display: flex; justify-content: space-between; align-items: baseline; gap: 4px }
+.travel-log header { margin-bottom: 10px }
+.travel-log h2 { font: bold 20px/1.2 Georgia, serif }
+.travel-log header span, .travel-number { font: 11px/1.2 ui-monospace, monospace; color: var(--muted) }
+.travel-log ol { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; list-style: none; margin: 0; padding: 0 }
+.travel-log li { min-height: 54px; padding: 5px 7px; background: #f1f0e7; color: var(--ink); border: 1px solid #d6d7cd; border-radius: 3px }
+.travel-log li[data-reveal] { border-color: #9e926f; background: #f3eddd }
+.travel-log li[data-ticket] { background: color-mix(in srgb, var(--fare) 18%, #fffdf6); border-left: 3px solid var(--fare); padding-left: 5px }
+.travel-log li[aria-current] { outline: 1px solid #536e69; outline-offset: -1px }
+.travel-number b { font-size: 12px }
+.travel-number span { font-size: 10px }
+.travel-log li strong, .travel-log li small { display: block; font-size: 12px; margin-top: 3px }
+.travel-log li small { display: flex; align-items: center; gap: 2px; font-size: 10px }
+.travel-blank { display: block; width: 15px; margin-top: 7px; border-top: 1px dashed #b5b7aa }
+@container (max-width: 640px) { .travel-log ol { grid-template-columns: repeat(6, minmax(0, 1fr)) } }
+@container (max-width: 510px) { .travel-log ol { grid-template-columns: repeat(4, minmax(0, 1fr)) } .travel-log { padding: 10px } }
+
+.map[data-setup] .map-land { opacity: .7 }
+.map[data-setup] .map-network { opacity: .35 }
+.map[data-setup] .station:not([data-hideout]), .map[data-setup] .piece-pin { cursor: inherit }
+
+.replay-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 15px; background: #193438; color: #fffaf0 }
+.replay-controls small { font: 11px/1.3 ui-monospace, monospace; color: #e6d5aa }
+.replay-controls h2 { margin: 3px 0 0; font: bold 20px/1.2 Georgia, serif }
+.replay-buttons { display: flex; align-items: center; gap: 9px }
+.replay-buttons button { padding: 7px 10px; background: #fffaf0; color: #193438; border: 1px solid #ddd7bf; border-radius: 4px; font-size: 13px }
+.replay-buttons button:disabled { opacity: .5 }
+.replay-buttons output { font: 12px ui-monospace, monospace }
+.replay-error { padding: 10px; background: #fff1d2 }
+.replay-roster { padding-bottom: 12px }

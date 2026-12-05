@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import tree from '../src/aleo/londonTree.json' with {type:'json'}
-import { amendSquad, detectiveDestinations, detectiveStations, destinations, moveLiteral, retire } from '../src/aleo/moves.ts'
+import { amendSquad, detectiveDestinations, detectiveStations, destinations, moveLiteral, resolveSquad, retire } from '../src/aleo/moves.ts'
 
 const roads = readFileSync(new URL('../../maps/scotland_yard.csv', import.meta.url), 'utf8').trim()
   .split(/\r?\n/).slice(1).map(row => {const [a,b,mask] = row.split(',').map(Number); return {a,b,mask}})
@@ -48,4 +48,19 @@ test('out-of-order plans reserve destinations and undo only clears dependent mov
   assert.deepEqual(undone.cleared, [2])
   assert.equal(undone.next[1], undefined)
   assert.deepEqual(undone.next[3], leg(7))
+})
+
+test('only unavoidable no-moves are filled in, respecting contract order and the full trace', () => {
+  const game = {detectives:[1, 2, 3, 4].map(pos => ({
+    position_trace:[pos], ticket_trace:[], tickets_taxi:1, tickets_bus:0, tickets_underground:0, tickets_concealed:0,
+  }))}
+  const roads = [[1,5],[1,2],[3,5]].map(([a,b]) => ({a,b,mask:1}))
+  const toFive = {to:5,ticket:1}
+  assert.deepEqual(resolveSquad(roads, game, []), [undefined, undefined, undefined, retire])
+  assert.deepEqual(resolveSquad(roads, game, [toFive]), [toFive, undefined, retire, retire])
+  assert.deepEqual(resolveSquad(roads, game, [undefined, undefined, toFive]), [undefined, undefined, toFive, retire])
+  game.detectives[0].tickets_taxi = 0
+  assert.deepEqual(resolveSquad(roads, game, []), [retire, retire, undefined, retire])
+  game.detectives[2].ticket_trace = Array(24).fill(1)
+  assert.deepEqual(resolveSquad(roads, game, []), Array(4).fill(retire))
 })

@@ -11,6 +11,7 @@ export interface Leg { to: number; ticket: number }
 export interface Road { a: number; b: number; mask: number }
 
 export const retire: Leg = { to: 0, ticket: 0 }
+export const maxMoves = 24
 export const lastStation = (player: Player) => player.position_trace.filter(Boolean).at(-1) ?? 0
 export const steps = (player: Player) => player.ticket_trace.filter(Boolean).length
 export const ticketName = (bit: number) => tickets.find(ticket => ticket.bit === bit)?.name ?? '—'
@@ -28,6 +29,23 @@ export function destinations(roads: Road[], from: number, player: Player, occupi
 
 export function detectiveStations(game: Game, draft: (Leg | undefined)[], before: number) {
   return game.detectives.map((p, i) => (i < before && draft[i]?.to) || lastStation(p))
+}
+
+// Earlier detectives can free a station before a later detective moves.
+// Later reservations affect planning, but cannot force an earlier detective out.
+export function resolveSquad(roads: Road[], game: Game, draft: (Leg | undefined)[]) {
+  const occupied = game.detectives.map(lastStation)
+  return game.detectives.map((player, index) => {
+    if (player.lost || steps(player) >= maxMoves) return retire
+    const leg = draft[index]
+    if (leg) {
+      occupied[index] = leg.to || occupied[index]
+      return leg
+    }
+    if (!destinations(roads, occupied[index], player, occupied).length) return retire
+    occupied[index] = 0
+    return undefined
+  })
 }
 
 export function detectiveDestinations(roads: Road[], game: Game, draft: (Leg | undefined)[], slot: number) {

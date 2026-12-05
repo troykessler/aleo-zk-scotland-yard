@@ -6,11 +6,12 @@ import { edges } from './map/network'
 import { publicSightings, revealMoves } from './map/sightings'
 import type { PlacedPiece } from './map/PlayerPiece'
 import { londonMapId, type Game, type Player } from './aleo/games'
-import { amendSquad, destinations, detectiveDestinations, detectiveStations, lastStation, moveLiteral, retire, steps, ticketName, tickets, type Leg } from './aleo/moves'
+import { amendSquad, destinations, detectiveDestinations, detectiveStations, lastStation, maxMoves, moveLiteral, resolveSquad, retire, steps, ticketName, tickets, type Leg } from './aleo/moves'
 import tree from './aleo/londonTree.json'
 import { handleShieldLock, readTrace, submitTurn } from './aleo/shield'
 import { shieldEnabled } from './aleo/creation'
 import { logSubmission, turnKey } from './TurnLog'
+import { TravelLog } from './TravelLog'
 
 const roads = [...edges].sort((a, b) => a.a - b.a || a.b - b.b)
 function Inventory({ player, x = false }: { player: Player; x?: boolean }) {
@@ -34,10 +35,10 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
   const ongoing = game.status === 'ongoing'
   const myTurn = ongoing && shieldEnabled && game.map_id === londonMapId && (x ? ownX : ownD)
   const [trace, setTrace] = useState<Awaited<ReturnType<typeof readTrace>> | null>(null)
-  const [draft, setDraft] = useState<(Leg | undefined)[]>([])
+  const [rawDraft, setDraft] = useState<(Leg | undefined)[]>([])
   const [slot, setSlot] = useState<number | null>(null)
   const [double, setDouble] = useState(false)
-  const [end, setEnd] = useState(false)
+  const [traceError, setTraceError] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRef(false)
   const [error, setError] = useState('')
@@ -51,27 +52,31 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
   const nextSighting = revealMoves.find(n => n > moveCount)
   const seen = lastStation(game.misterx)
   const terminal = !!trace && (detectivePins.includes(trace.station) || game.detectives.every(p => p.lost))
+  const draft = myTurn && !x ? resolveSquad(roads, game, rawDraft) : rawDraft
+  const blockedX = x && !!trace && !terminal && (moveCount >= maxMoves || !destinations(roads, trace.station, game.misterx, detectivePins).length)
+  const settlement = terminal || blockedX
   const limit = x ? (double ? 2 : 1) : 4
   const locked = !myTurn || busy || pending
-  const active = !locked && !end && !terminal && slot !== null && (!x || (!!trace && moveCount + slot < 24))
+  const active = !locked && !settlement && slot !== null && (!x || (!!trace && moveCount + slot < maxMoves))
   const origin = slot === null ? 0 : x ? (slot === 0 ? trace?.station : draft[0]?.to) ?? 0 : detectivePins[slot]
   const plannedPins = detectiveStations(game, x ? [] : draft, 4)
   const choices = !active || !origin || slot === null ? [] : x
     ? destinations(roads, origin, game.misterx, detectivePins, slot === 1 ? draft[0]?.ticket : 0)
     : detectiveDestinations(roads, game, draft, slot)
+  const pickStation = choices.some(stop => stop.mask & mask) ? 'Pick a highlighted station on the map.' : 'Enable a matching transport layer in Settings to see your routes.'
   const plans = draft.flatMap((leg, i) => {
     const from = x ? (i ? draft[0]?.to : trace?.station) : detectivePins[i]
-    return leg?.to && from && !end ? [{from, ...leg}] : []
+    return leg?.to && from && !settlement ? [{from, ...leg}] : []
   })
   const activeCount = game.detectives.filter(p => !p.lost).length
   const plannedCount = game.detectives.filter((p, i) => !p.lost && draft[i]).length
   const remaining = game.detectives.flatMap((p, i) => p.lost || draft[i] ? [] : [i + 1])
   const squadHint = remaining.length ? 'Needs move · ' + remaining.map(i => '#' + i).join(', ') : 'Squad ready to confirm'
-  const ready = myTurn && (x ? !!trace && (end || terminal || Array.from({length:limit}, (_,i) => draft[i]).every(Boolean))
+  const ready = myTurn && (x ? !!trace && (settlement || Array.from({length:limit}, (_,i) => draft[i]).every(Boolean))
     : game.detectives.every((p,i) => p.lost || !!draft[i]))
   const pins: PlacedPiece[] = plannedPins.map((station, i) => ({role:'detective', station, number: i + 1,
-    planStatus: !x && myTurn && !game.detectives[i].lost ? (draft[i] ? 'Planned' : 'Needs move') : undefined}))
-  const xPin = x && ownX && !end ? draft[slot ?? 0]?.to || origin || visibleX : visibleX
+    planStatus: !x && myTurn && !game.detectives[i].lost ? (draft[i]?.to === 0 ? 'No legal move' : draft[i] ? 'Planned' : 'Needs move') : undefined}))
+  const xPin = x && ownX && !settlement ? draft[slot ?? 0]?.to || origin || visibleX : visibleX
   const sightings = publicSightings(game.misterx.position_trace, moveCount)
   if (xPin) {
     const currentReveal = sightings.find(s => s.station === xPin && s.move === moveCount)
@@ -100,15 +105,15 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
   }, [x, slot])
 
   function edit(i: number) {
-    if (locked || (x ? !trace : game.detectives[i].lost)) return
+    if (locked || (x ? !trace : draft[i]?.to === 0)) return
     if (!x && i === slot) { deselect(); return }
-    setEnd(false); setSlot(i); setError(''); setTool(null)
+    setSlot(i); setError(''); setTool(null)
     const station = x ? (i ? draft[0]?.to : trace?.station) : plannedPins[i]
     if (station) showStation(station)
   }
   function changeSquad(leg?: Leg) {
     if (locked || x || slot === null) return
-    const {next, cleared} = amendSquad(game, draft, slot, leg)
+    const {next, cleared} = amendSquad(game, rawDraft, slot, leg)
     setDraft(next)
     setError(cleared.length ? 'Station occupied. Choose a new move for detective ' + cleared.join(', ') + '.' : '')
   }
@@ -152,13 +157,13 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
   }
   async function unlock() {
     if (request.current || !ownX) return
-    request.current = true; setBusy(true); setError('')
+    request.current = true; setBusy(true); setTraceError('')
     try {
       const result = await readTrace(game)
       setTrace(result)
       if (myTurn && !pending) { setSlot(0); showStation(result.station) }
     } catch (e) {
-      if (!handleShieldLock(e, address)) setError(e instanceof Error ? e.message : 'Shield could not open the private trace.')
+      if (!handleShieldLock(e, address)) setTraceError(e instanceof Error ? e.message : 'Shield could not open the private trace.')
     }
     finally { request.current = false; setBusy(false) }
   }
@@ -166,10 +171,10 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
     if (locked || request.current || !ready) return
     request.current = true; setBusy(true); setError('')
     try {
-      const legs = x ? [end || terminal ? retire : draft[0]!, double && !end && !terminal ? draft[1]! : retire]
+      const legs = x ? [settlement ? retire : draft[0]!, double && !settlement ? draft[1]! : retire]
         : game.detectives.map((p,i) => p.lost ? retire : draft[i]!)
       const inputs = legs.map((leg,i) => moveLiteral(x ? (i ? legs[0].to : trace!.station) : detectivePins[i], leg, roads, tree))
-      const receipt = await submitTurn(game, inputs, double && !end && !terminal, trace?.uid)
+      const receipt = await submitTurn(game, inputs, double && !settlement, trace?.uid)
       logSubmission(game.id, receipt.transactionId, address, x ? 'Mr. X turn' : 'Detective turn', turnKey(game))
     } catch (e) {
       if (!handleShieldLock(e, address)) setError(e instanceof Error ? e.message : 'Shield could not submit the turn.')
@@ -179,10 +184,10 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
   const subject = x ? 'Mr. X' : 'Detectives'
   const heading = ongoing ? (myTurn ? 'Your turn' : subject + ' to move') : (game.status === 'misterx_won' ? 'Mr. X escaped' : 'Detectives won')
   const confirm = <button className="create-button squad-submit" disabled={!ready || locked} onClick={submit}>
-    {busy ? 'Waiting for Shield…' : pending ? 'Awaiting confirmation…' : end ? 'Confirm resignation in Shield' : terminal ? 'Confirm game result'
+    {busy ? 'Waiting for Shield…' : pending ? 'Awaiting confirmation…' : settlement ? 'Confirm result in Shield'
       : x ? 'Confirm Mr. X turn in Shield' : ready ? 'Confirm squad turn in Shield' : 'Plan squad moves · ' + plannedCount + '/' + activeCount}</button>
   return <div className="workspace">
-    <Board mask={mask} camera={camera} moveCamera={moveCamera} positions={pins}
+    <div className="play-board"><Board mask={mask} camera={camera} moveCamera={moveCamera} positions={pins}
       selected={active && origin ? origin : inspected} moving={active ? (x ? 'misterX' : 'detective') : null} moves={choices}
       select={tool === 'inspector' ? setInspected : select} plans={plans} planRole={x ? 'misterX' : 'detective'}
       onDetective={!x && !locked && tool !== 'inspector' ? edit : undefined} activeDetective={!x ? slot : null}
@@ -190,22 +195,35 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
       hint={myTurn && !x ? squadHint : sightings.some(s => s.move < moveCount) ? 'Faded pins mark past sightings' : 'Select a station'}
       toolbar={<MapToolbar tool={tool} setTool={next => { if (next === 'inspector' && !x) deselect(); setTool(next) }} mask={mask} toggle={bit => setMask(mask ^ bit)}
         selected={inspected} inspect={id => {setInspected(id); showStation(id)}} moving={false} destinations={[]} selectStation={select}/>}/>
+      <TravelLog game={game}/>
+    </div>
     <aside className="case-aside"><section className="live-case">
       <div className="file-heading"><h2>Case file</h2><span>Game #{game.id}</span></div>
       <div className="turn-heading"><small>{ownX ? 'Playing as Mr. X' : ownD ? 'Detective squad' : 'Public board'}</small>
         <h2>{heading}</h2><p>{pending ? 'Transaction submitted · Awaiting confirmation' : ongoing
           ? (myTurn ? (x ? 'Plan your escape.' : 'Pick a detective on the map, then a highlighted station.') : address ? 'Following the confirmed board.' : 'Connect a player’s Shield wallet to take a turn.') : 'The full Mr. X route is now public.'}</p></div>
       <div className="case-body">
-        <h3>Mr. X <small>{trace ? 'Private · ' + trace.station : visibleX ? 'Station ' + visibleX : seen ? 'Last seen at ' + seen : 'Location hidden'}</small></h3>
+        <h3>Mr. X <small>{game.misterx.position_trace[moveCount] ? 'Public · ' + game.misterx.position_trace[moveCount] : seen ? 'Last seen at ' + seen : 'Location hidden'}</small></h3>
         <Inventory player={game.misterx} x/>
         {ongoing && nextSighting && <p className="sighting">Next public sighting <b>Move {nextSighting}</b></p>}
-        {ownX && ongoing && !trace && <button className="case-action" disabled={busy || pending} onClick={unlock}>Open private position in Shield</button>}
+        {ownX && ongoing && <div className="private-position">
+          <Icon name="lock" size={18}/><div>
+            <strong>Private position</strong>
+            <p>{trace ? 'Station ' + trace.station + ' · From your wallet' : 'Only your Mr. X wallet can read the hidden route.'}</p>
+            {!trace && <button className="case-action" disabled={busy || pending} onClick={unlock}>
+              {busy ? 'Reading from Shield…' : 'View with Shield'}</button>}
+            {traceError && <p className="error" role="alert">{traceError}</p>}
+          </div>
+        </div>}
         {myTurn && x && trace && <section className="escape-planner">
           <h3>Mr. X move</h3>
-          {terminal ? <p>{detectivePins.includes(trace.station) ? 'A detective reached your station.' : 'All detectives have retired.'} Confirm the result to close this case.</p> : <>
-            {game.misterx.tickets_double_move > 0 && moveCount <= 22 && <label className="double-toggle">
-              <input type="checkbox" checked={double} disabled={locked || end} onChange={e => toggleDouble(e.target.checked)}/> Use double ticket</label>}
-            {moveCount < 24 && !end && Array.from({length:limit}, (_,i) => {
+          {settlement ? <p>{terminal
+            ? (detectivePins.includes(trace.station) ? 'A detective reached your station.' : 'All detectives are out of moves.')
+            : moveCount >= maxMoves ? 'The 24-move trace is full. The deployed rules award this result to the detectives.'
+              : 'No legal escape from this station. The detectives win when you confirm the result.'}</p> : <>
+            {game.misterx.tickets_double_move > 0 && moveCount <= maxMoves - 2 && <label className="double-toggle">
+              <input type="checkbox" checked={double} disabled={locked} onChange={e => toggleDouble(e.target.checked)}/> Use double ticket</label>}
+            {Array.from({length:limit}, (_,i) => {
               const leg = draft[i]
               const from = i === 0 ? trace.station : draft[0]?.to
               const selected = i === slot
@@ -216,12 +234,10 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
                   <span className="squad-station">{from ? leg ? from + ' → ' + leg.to : 'From ' + from : 'After leg 1'}</span>
                 </button>
                 {leg ? <small className="planned-leg">✓ {ticketName(leg.ticket)} planned</small> : selected &&
-                  <p>{choices.length ? 'Pick a highlighted station on the map.' : 'No legal routes available.'}</p>}
+                  <p>{choices.length ? pickStation : 'No second move available. Change leg 1 or turn off the double ticket.'}</p>}
                 {fares && leg && <FarePicker fares={fares} leg={leg} change={changeEscape}/>}
               </div>
             })}
-            {moveCount === 24 && <p>The deployed rules end the travel trace at 24 moves. Mr. X can still settle a capture or resign.</p>}
-            <label className="double-option"><input type="checkbox" disabled={locked} checked={end} onChange={e => setEnd(e.target.checked)}/> Resign this game</label>
           </>}
           {confirm}
         </section>}
@@ -230,7 +246,8 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
           {game.detectives.map((p, i) => {
             const leg = x ? undefined : draft[i]
             const selected = !x && slot === i
-            const canPlan = !x && myTurn && !p.lost
+            const forced = !p.lost && !x && myTurn && leg?.to === 0
+            const canPlan = !x && myTurn && !p.lost && !forced
             const fares = selected && leg?.to ? choices.find(o => o.id === leg.to)?.tickets : undefined
             const summary = <><b className="squad-number" aria-hidden="true">{i+1}</b><strong>{titleFor(i)}</strong>
               <span className="squad-station">{leg?.to ? detectivePins[i] + ' → ' + leg.to : 'Station ' + detectivePins[i]}</span></>
@@ -238,16 +255,16 @@ export function GameTurn({ game, address, pending, log }: {game: Game; address: 
               {canPlan ? <button className="squad-row" disabled={locked} aria-pressed={selected} onClick={() => edit(i)}>{summary}</button>
                 : <div className="squad-row">{summary}</div>}
               <Inventory player={p}/>
-              {p.lost ? <small>Retired</small> : leg ? <small className="planned-leg"><span aria-hidden="true">✓ </span>{leg.to ? ticketName(leg.ticket) + ' planned' : 'Retirement planned'}</small>
+              {p.lost ? <small>Out of play</small> : forced ? <small>No legal move · Sits out for the rest of the game</small> : leg ? <small className="planned-leg"><span aria-hidden="true">✓ </span>{ticketName(leg.ticket)} planned</small>
                 : canPlan ? <small className="needs-move">Needs move</small>
                 : steps(p) > 0 && <small>Last ticket · {ticketName(p.ticket_trace[steps(p)-1])}</small>}
-              {selected && !locked && <div className="squad-edit">
-                {!leg && <p>{choices.length ? 'Pick a highlighted station on the map.' : 'No legal routes available.'}</p>}
+              {selected && !locked && canPlan && <div className="squad-edit">
+                {!leg && <p>{choices.length ? pickStation : 'Plan or adjust another detective’s move to free a station.'}</p>}
                 {fares && fares.length > 1 && leg && <FarePicker fares={fares} leg={leg} change={changeSquad}/>}
                 <div className="squad-edit-actions">
                   {leg && <button onClick={() => changeSquad()}>Undo move</button>}
-                  {leg?.to !== 0 && <button onClick={() => changeSquad(retire)}>Plan retirement</button>}
-                  <button onClick={deselect}>Done</button>
+                  {leg ? <button className="finish-plan" onClick={deselect}><Icon name="check" size={15}/> Finish move</button>
+                    : <button onClick={deselect}>Deselect detective</button>}
                 </div>
               </div>}
             </div>

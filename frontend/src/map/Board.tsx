@@ -28,7 +28,7 @@ function stationAt(element: Element | null) {
 }
 
 export type PlannedRoute = { from: number; to: number; ticket: number }
-export function Board({ mask, selected, select, camera, moveCamera, positions, moving, moves, toolbar, hint, starts = [], plans = [], planRole = 'detective', onDetective, activeDetective, onBlank, showSelected = true }: {
+export function Board({ mask, selected, select, camera, moveCamera, positions, moving, moves, toolbar, hint, starts, plans = [], planRole = 'detective', onDetective, activeDetective, onBlank, showSelected = true }: {
   mask: number; selected: number; select: (id: number) => void
   plans?: PlannedRoute[]; planRole?: Piece; onDetective?: (index: number) => void; activeDetective?: number | null; showSelected?: boolean; onBlank?: () => void
   camera: Camera; moveCamera: (camera: Camera) => void
@@ -79,10 +79,10 @@ export function Board({ mask, selected, select, camera, moveCamera, positions, m
     const detective = element?.closest<SVGGElement>('[data-detective]')?.dataset.detective
     if (!drag.current.moved) {
       if (detective !== undefined && onDetective) onDetective(Number(detective))
-      else if (id !== null) select(id)
+      else if (id !== null && (!starts || starts.includes(id))) select(id)
       else onBlank?.()
     }
-    setHovered(e.pointerType === 'touch' ? null : id)
+    setHovered(drag.current.moved || (e.pointerType === 'touch' && !starts) ? null : id)
     drag.current = null
     setPanning(false)
   }
@@ -100,7 +100,7 @@ export function Board({ mask, selected, select, camera, moveCamera, positions, m
 
   return <section className="board" aria-label="Interactive London transport map">
     {toolbar}
-    <svg ref={svg} className={'map' + (panning ? ' dragging' : '')} data-moving={moving ?? undefined} role="group" aria-label="London station network"
+    <svg ref={svg} className={'map' + (panning ? ' dragging' : '')} data-moving={moving ?? undefined} data-setup={starts !== undefined || undefined} role="group" aria-label="London station network"
       viewBox={`${camera.x - W / scale / 2} ${camera.y - H / scale / 2} ${W / scale} ${H / scale}`}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerOver={e => {
@@ -133,20 +133,25 @@ export function Board({ mask, selected, select, camera, moveCamera, positions, m
       {stationIds.map(id => {
         const [x, y] = stationPositions[id]
         const chosen = id === selected
-        const origin = id === originId || (originId === null && id === hovered)
+        const origin = !starts && (id === originId || (originId === null && id === hovered))
         const reachable = destinations.has(id)
-        const selectable = reachable || starts.includes(id)
+        const hideout = starts?.includes(id) ?? false
+        const selectable = reachable || hideout
         const services = stationServices.get(id)!
-        const label = 'Station ' + id + ' · ' + modes.filter(m => m.bit & services).map(m => m.name).join(', ')
-        const muted = !chosen && !reachable && (moving || !(services & mask))
-        return <g key={id} transform={`translate(${x} ${y})`} data-station={id}
+        const label = (hideout ? 'Available hideout ' : 'Station ') + id + ' · ' + modes.filter(m => m.bit & services).map(m => m.name).join(', ')
+        const muted = starts ? !hideout : !chosen && !reachable && (moving || !(services & mask))
+        return <g key={id} transform={`translate(${x} ${y})`} data-station={id} data-hideout={hideout || undefined}
           className="station" data-reachable={reachable || undefined} role={selectable ? 'button' : 'img'}
           tabIndex={selectable ? 0 : undefined} onFocus={() => setHovered(id)} onBlur={() => setHovered(null)}
           onKeyDown={e => { if (selectable && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(id) } }}
-          aria-label={label} opacity={muted ? .33 : 1}>
+          aria-label={label} aria-pressed={hideout ? positions.some(p => p.role === 'misterX' && p.station === id) : undefined}
+          opacity={muted ? .33 : 1}>
           <circle r="14" fill="transparent"/>
           {selectable && <circle className="map-focus" r="20" fill="none" stroke="#173438" strokeWidth="2" strokeDasharray="3 2"/>}
-          {starts.includes(id) && <circle r="14" fill="#fff9e8" stroke="#527261" strokeWidth="1.8" pointerEvents="none"/>}
+          {hideout && <g pointerEvents="none">
+            <circle r={id === hovered ? 18 : 15} fill="#fff8d8" stroke="#fffdf3" strokeWidth="6"/>
+            <circle r={id === hovered ? 18 : 15} fill="none" stroke="#283337" strokeWidth={id === hovered ? 3.8 : 2.8}/>
+          </g>}
           {origin && <circle r="16" fill="#fffaf0" stroke={ink} strokeOpacity={moving ? 1 : .55} strokeWidth="3" pointerEvents="none"/>}
           {reachable && <g pointerEvents="none">
             <circle r={hovered === id ? 17 : 14} fill="#f3f5fb" stroke="#fffdf3" strokeWidth="5"/>
@@ -162,7 +167,7 @@ export function Board({ mask, selected, select, camera, moveCamera, positions, m
           : `${pieces[role].name}${number ? ' ' + number : ''} at station ${station}${planStatus ? ' · ' + planStatus : ''}`
         const index = number === undefined ? undefined : number - 1
         const activePin = role === moving && (role === 'detective' ? index === activeDetective : !historical)
-        const activate = index !== undefined && onDetective ? () => onDetective(index) : undefined
+        const activate = index !== undefined && onDetective && planStatus && planStatus !== 'No legal move' ? () => onDetective(index) : undefined
         const interactive = !!activate
         return <g key={number ? 'detective-' + number : historical ? 'sighting-' + station : role} data-piece-station={station} data-detective={index}
           data-plan-status={planStatus} data-historical={historical}
@@ -175,9 +180,9 @@ export function Board({ mask, selected, select, camera, moveCamera, positions, m
           {interactive && <circle className="map-focus" r="19" fill="none" stroke="#173438" strokeWidth="2" strokeDasharray="3 2"/>}
           {interactive && index === activeDetective && <circle r="16" fill="#eff3ff" stroke={pieces.detective.color} strokeWidth="2"/>}
           <PlayerPiece role={role} angle={angle}/>
-          {planStatus === 'Planned' && <g aria-hidden="true">
-            <circle cx="-10" cy="-9" r="7" fill={pieces.detective.color} stroke="#fff9e8" strokeWidth="1.5"/>
-            <path d="m-14 -9 2.8 2.8 5-5.5" fill="none" stroke="white" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/>
+          {(planStatus === 'Planned' || planStatus === 'Needs move') && <g aria-hidden="true">
+            <circle cx="-10" cy="-9" r="7" fill={planStatus === 'Planned' ? pieces.detective.color : '#a94038'} stroke="#fff9e8" strokeWidth="1.5"/>
+            <path d={planStatus === 'Planned' ? 'm-14 -9 2.8 2.8 5-5.5' : 'M-10 -12.6v3.8m0 2.6v.1'} fill="none" stroke="white" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/>
           </g>}
           {sighting && <g aria-hidden="true">
             <rect x="4" y="-15" width="13" height="10" rx="3" fill="#fff8df" stroke="#283337"/>
@@ -191,7 +196,7 @@ export function Board({ mask, selected, select, camera, moveCamera, positions, m
     <div className="map-tools">
       <span className="map-hint"><Icon name="cursor" size={15}/>{moving ? (hoveredPlan ? `Planned · Station ${hovered}` : hovered && destinations.has(hovered) ? `Move to station ${hovered}` : `${pieces[moving].name}${activeDetective != null ? ' ' + (activeDetective + 1) : ''} · ${destinations.size} destinations`) : hovered === null
         ? (camera.level ? 'Drag to pan' : hint ?? 'Select a station')
-        : `Station ${hovered}`}</span>
+        : starts ? (starts.includes(hovered) ? `Available hideout · Station ${hovered}` : `Station ${hovered} · Unavailable`) : `Station ${hovered}`}</span>
       <div className="zoom">
         <button aria-label="Zoom out" disabled={!camera.level} onClick={() => zoom(camera.level - 1)}><Icon name="minus" size={16}/></button>
         <output aria-label="Zoom level">{Math.round(scale * 100)}%</output>
